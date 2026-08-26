@@ -82,6 +82,91 @@ defmodule Rekindle.ConfigTest do
     assert project.targets.desktop.features == []
   end
 
+  test "loads configured auxiliary Web workers" do
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [
+        web: [
+          workers: [
+            storage: [
+              package: "storage_worker",
+              binary: "storage-worker",
+              features: ["web"]
+            ],
+            search: []
+          ]
+        ]
+      ]
+    )
+
+    assert {:ok, project} = Config.load(:rekindle_config_test)
+
+    assert [
+             %Config.Worker{
+               name: "storage",
+               package: "storage_worker",
+               binary: "storage-worker",
+               features: ["web"]
+             },
+             %Config.Worker{
+               name: "search",
+               package: nil,
+               binary: nil,
+               features: ["web"]
+             }
+           ] = project.targets.web.workers
+  end
+
+  test "rejects invalid worker configuration" do
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [workers: [storage: [features: "web"]]]]
+    )
+
+    assert {:error, %Config.Error{kind: :invalid_features}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [workers: [storage: [unknown: true]]]]
+    )
+
+    assert {:error, %Config.Error{kind: :unknown_key}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [workers: [{:"bad name", []}]]]
+    )
+
+    assert {:error, %Config.Error{kind: :invalid_worker_name}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [workers: [storage: [], storage: []]]]
+    )
+
+    assert {:error, %Config.Error{kind: :duplicate_key}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [desktop: [workers: [storage: []]]]
+    )
+
+    assert {:error, %Config.Error{kind: :desktop_workers}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [desktop: [workers: []]]
+    )
+
+    assert {:error, %Config.Error{kind: :desktop_workers}} =
+             Config.load(:rekindle_config_test)
+  end
+
   test "rejects unknown configuration values" do
     Application.put_env(:rekindle_config_test, Rekindle,
       plugin: :other,

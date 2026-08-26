@@ -2,11 +2,13 @@ defmodule Rekindle.Config do
   @moduledoc false
 
   alias Rekindle.Config.{Error, Target}
+  alias Rekindle.Config.Worker
   alias Rekindle.Plugin
 
   @target_names [:web, :desktop]
   @config_keys [:plugin, :targets, :public_dir]
-  @target_keys [:package, :binary, :features, :profiles]
+  @target_keys [:package, :binary, :features, :profiles, :workers]
+  @worker_keys [:package, :binary, :features]
   @profile_names [:dev, :release]
   @application_config_key :"Elixir.Rekindle"
 
@@ -139,7 +141,8 @@ defmodule Rekindle.Config do
          {:ok, package} <- optional_string(config, :package, name),
          {:ok, binary} <- optional_string(config, :binary, name),
          {:ok, features} <- features(config, name),
-         {:ok, profiles} <- profiles(config, name) do
+         {:ok, profiles} <- profiles(config, name),
+         {:ok, workers} <- workers(config, name) do
       {:ok,
        %Target{
          name: name,
@@ -147,8 +150,90 @@ defmodule Rekindle.Config do
          package: package,
          binary: binary,
          features: features,
-         profiles: profiles
+         profiles: profiles,
+         workers: workers
        }}
+    end
+  end
+
+  defp workers(config, :desktop) do
+    if Keyword.has_key?(config, :workers) do
+      error(:desktop_workers, "auxiliary workers are only supported for the :web target")
+    else
+      {:ok, []}
+    end
+  end
+
+  defp workers(config, :web) do
+    case Keyword.get(config, :workers, []) do
+      [] ->
+        {:ok, []}
+
+      value ->
+        with :ok <- keyword(value, "web :workers"),
+             :ok <- unique_keys(value, "web :workers") do
+          Enum.reduce_while(value, {:ok, []}, fn {name, worker_config}, {:ok, workers} ->
+            case worker(name, worker_config, :web) do
+              {:ok, worker} -> {:cont, {:ok, [worker | workers]}}
+              {:error, error} -> {:halt, {:error, error}}
+            end
+          end)
+          |> case do
+            {:ok, workers} -> {:ok, Enum.reverse(workers)}
+            {:error, error} -> {:error, error}
+          end
+        end
+    end
+  end
+
+  defp worker(name, config, target) do
+    with {:ok, name} <- worker_name(name, target),
+         :ok <- keyword(config, "#{target} worker #{inspect(name)}"),
+         :ok <- unique_keys(config, "#{target} worker #{inspect(name)}"),
+         :ok <- known_keys(config, @worker_keys, "#{target} worker #{inspect(name)}"),
+         {:ok, package} <- optional_string(config, :package, "#{target} worker #{inspect(name)}"),
+         {:ok, binary} <- optional_string(config, :binary, "#{target} worker #{inspect(name)}"),
+         {:ok, features} <- worker_features(config, target, name) do
+      {:ok,
+       %Worker{
+         name: name,
+         package: package,
+         binary: binary,
+         features: features
+       }}
+    end
+  end
+
+  defp worker_name(name, target) when is_atom(name) do
+    name = Atom.to_string(name)
+
+    if Regex.match?(~r/\A[a-z][a-z0-9-]*\z/, name) do
+      {:ok, name}
+    else
+      error(
+        :invalid_worker_name,
+        "expected #{target} worker names to match [a-z][a-z0-9-]* and be non-empty, got: #{inspect(name)}"
+      )
+    end
+  end
+
+  defp worker_name(name, target) do
+    error(
+      :invalid_worker_name,
+      "expected #{target} worker names to be atoms, got: #{inspect(name)}"
+    )
+  end
+
+  defp worker_features(config, target, name) do
+    value = Keyword.get(config, :features, [Atom.to_string(target)])
+
+    if is_list(value) and Enum.all?(value, &(is_binary(&1) and &1 != "")) do
+      {:ok, value}
+    else
+      error(
+        :invalid_features,
+        "expected #{target} worker #{inspect(name)} :features to be a list of non-empty strings"
+      )
     end
   end
 

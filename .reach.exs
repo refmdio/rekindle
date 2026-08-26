@@ -54,6 +54,7 @@ model = [
   "Rekindle.Cargo.Error",
   "Rekindle.Config.Error",
   "Rekindle.Config.Target",
+  "Rekindle.Config.Worker",
   "Rekindle.Desktop.Error",
   "Rekindle.Diagnostic",
   "Rekindle.Toolchain.Check",

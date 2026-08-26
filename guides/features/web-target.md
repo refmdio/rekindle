@@ -12,6 +12,10 @@ builds are published below `.rekindle/dev`. The browser runtime detects a new
 generation only after it is complete. A failed build leaves the previous
 generation active.
 
+Auxiliary Web workers configured on the target are built and published in the
+same generation. Worker build or binding failure prevents the generation from
+becoming active.
+
 Run one build without the development server:
 
 ```console

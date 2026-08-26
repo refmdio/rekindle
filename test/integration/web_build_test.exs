@@ -140,6 +140,125 @@ defmodule Rekindle.WebBuildTest do
     assert {:error, %Rekindle.Web.Error{kind: :asset_collision}} = build(root, tools)
   end
 
+  test "publishes auxiliary Web workers with the main generation", %{root: root} do
+    configure_workers()
+    tools = fake_tools(root, "first", workers: ["storage"])
+
+    assert {:ok, result} = build(root, tools)
+    generation_root = Path.dirname(result.artifact)
+
+    assert result.metadata.workers == [
+             %{
+               name: "storage",
+               url: "workers/storage/worker.js",
+               package: "fixture_ui",
+               binary: "storage-worker"
+             }
+           ]
+
+    assert File.regular?(Path.join(generation_root, "main.js"))
+    assert File.regular?(Path.join(generation_root, "main_bg.wasm"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/worker.js"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/worker_bg.wasm"))
+
+    wrapper = File.read!(result.artifact)
+    assert wrapper =~ ~s(import init from "./main.js";)
+    assert wrapper =~ ~s|"storage": new URL("workers/storage/worker.js", import.meta.url).href|
+    assert wrapper =~ ~s|globalThis[Symbol.for("rekindle.workers")] = workers;|
+    assert wrapper =~ "export const workers = Object.freeze"
+    assert wrapper =~ "export default init;"
+  end
+
+  test "publishes auxiliary Web workers in release output", %{root: root} do
+    configure_workers()
+    tools = fake_tools(root, "first", workers: ["storage"])
+
+    assert {:ok, result} = build(root, tools, profile: :release)
+    generation_root = Path.dirname(result.artifact)
+
+    assert result.artifact =~ "/priv/static/rekindle/web/"
+    assert File.regular?(Path.join(generation_root, "main.js"))
+    assert File.regular?(Path.join(generation_root, "main_bg.wasm"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/worker.js"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/worker_bg.wasm"))
+
+    entry = File.read!(Path.join(root, "priv/static/rekindle/entry.js"))
+    assert entry =~ "// Rekindle generation: #{result.metadata.generation}"
+    assert entry =~ ~s(import init from "./web/#{result.metadata.generation}/app.js";)
+  end
+
+  test "keeps no-worker output backward compatible", %{root: root} do
+    tools = fake_tools(root, "first")
+
+    assert {:ok, result} = build(root, tools)
+    generation_root = Path.dirname(result.artifact)
+
+    assert result.metadata.workers == []
+    assert File.regular?(Path.join(generation_root, "app.js"))
+    assert File.regular?(Path.join(generation_root, "app_bg.wasm"))
+    refute File.exists?(Path.join(generation_root, "main.js"))
+    refute File.exists?(Path.join(generation_root, "workers"))
+
+    wrapper = File.read!(result.artifact)
+    refute wrapper =~ "rekindle.workers"
+    refute wrapper =~ "Object.freeze"
+  end
+
+  test "fails the whole generation when a worker build fails", %{root: root} do
+    configure_workers()
+    tools = fake_tools(root, "first", workers: ["storage"])
+    File.write!(tools.mode, "missing-worker")
+
+    assert {:error, %Rekindle.Web.Error{kind: :missing_worker}} = build(root, tools)
+    refute File.exists?(Path.join(root, ".rekindle/dev/web-current.json"))
+  end
+
+  test "preserves the selected generation when a worker build fails", %{root: root} do
+    configure_workers()
+    tools = fake_tools(root, "first", workers: ["storage"])
+    assert {:ok, selected} = build(root, tools)
+    selector = Path.join(root, ".rekindle/dev/web-current.json")
+    selected_contents = File.read!(selector)
+
+    File.write!(tools.mode, "missing-worker")
+
+    assert {:error, %Rekindle.Web.Error{kind: :missing_worker}} = build(root, tools)
+    assert File.read!(selector) == selected_contents
+    assert File.regular?(selected.artifact)
+  end
+
+  test "preserves the selected release generation when a worker build fails", %{root: root} do
+    configure_workers()
+    tools = fake_tools(root, "first", workers: ["storage"])
+    assert {:ok, selected} = build(root, tools, profile: :release)
+    selector = Path.join(root, "priv/static/rekindle/entry.js")
+    selected_contents = File.read!(selector)
+
+    File.write!(tools.mode, "missing-worker")
+
+    assert {:error, %Rekindle.Web.Error{kind: :missing_worker}} =
+             build(root, tools, profile: :release)
+
+    assert File.read!(selector) == selected_contents
+    assert File.regular?(selected.artifact)
+  end
+
+  test "rejects a public workers directory that collides with generated output", %{root: root} do
+    configure_workers()
+    File.mkdir_p!(Path.join(root, "client/public/workers"))
+    File.write!(Path.join(root, "client/public/workers/keep.txt"), "keep")
+    tools = fake_tools(root, "first", workers: ["storage"])
+
+    assert {:error, %Rekindle.Web.Error{kind: :asset_collision}} = build(root, tools)
+  end
+
+  defp configure_workers do
+    Application.put_env(:rekindle_web_build_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [features: ["web"], workers: [storage: [binary: "storage-worker"]]]]
+    )
+  end
+
   defp build(root, tools, options \\ []) do
     Rekindle.build(
       :web,
@@ -152,7 +271,7 @@ defmodule Rekindle.WebBuildTest do
     )
   end
 
-  defp fake_tools(root, mode) do
+  defp fake_tools(root, mode, options \\ []) do
     mode_path = Path.join(root, "bindgen-mode")
     File.write!(mode_path, mode)
 
@@ -167,6 +286,25 @@ defmodule Rekindle.WebBuildTest do
     package_id = "fixture_ui 0.1.0"
     artifact = Path.join(root, "client/target/wasm32-unknown-unknown/debug/web.wasm")
 
+    worker_artifact =
+      Path.join(root, "client/target/wasm32-unknown-unknown/debug/storage-worker.wasm")
+
+    targets =
+      [
+        %{
+          "name" => "web",
+          "kind" => ["bin"],
+          "src_path" => Path.join(root, "client/src/bin/web.rs")
+        }
+      ] ++
+        Enum.map(Keyword.get(options, :workers, []), fn name ->
+          %{
+            "name" => name <> "-worker",
+            "kind" => ["bin"],
+            "src_path" => Path.join(root, "client/src/bin/#{name}-worker.rs")
+          }
+        end)
+
     metadata =
       Jason.encode!(%{
         "packages" => [
@@ -174,13 +312,7 @@ defmodule Rekindle.WebBuildTest do
             "id" => package_id,
             "name" => "fixture_ui",
             "manifest_path" => Path.join(root, "client/Cargo.toml"),
-            "targets" => [
-              %{
-                "name" => "web",
-                "kind" => ["bin"],
-                "src_path" => Path.join(root, "client/src/bin/web.rs")
-              }
-            ],
+            "targets" => targets,
             "dependencies" => [%{"name" => "gpui"}]
           }
         ],
@@ -197,15 +329,37 @@ defmodule Rekindle.WebBuildTest do
         "executable" => nil
       })
 
+    worker_compiler_artifact =
+      Jason.encode!(%{
+        "reason" => "compiler-artifact",
+        "package_id" => package_id,
+        "target" => %{"name" => "storage-worker", "kind" => ["bin"]},
+        "filenames" => [worker_artifact],
+        "executable" => nil
+      })
+
     write_executable(cargo, """
     #!/bin/sh
     if [ "$1" = "metadata" ]; then
       printf '%s\\n' '#{metadata}'
       exit 0
     fi
+    binary=""
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--bin" ]; then
+        binary="$2"
+        break
+      fi
+      shift
+    done
     mkdir -p '#{Path.dirname(artifact)}'
-    printf 'wasm' > '#{artifact}'
-    printf '%s\\n' '#{compiler_artifact}'
+    if [ "$binary" = "storage-worker" ]; then
+      printf 'wasm' > '#{worker_artifact}'
+      printf '%s\\n' '#{worker_compiler_artifact}'
+    else
+      printf 'wasm' > '#{artifact}'
+      printf '%s\\n' '#{compiler_artifact}'
+    fi
     """)
 
     write_executable(wasm_bindgen, """
@@ -214,21 +368,31 @@ defmodule Rekindle.WebBuildTest do
       echo "wasm-bindgen 0.2.126"
       exit 0
     fi
+    out_name=""
     while [ "$#" -gt 0 ]; do
       if [ "$1" = "--out-dir" ]; then
         output="$2"
-        break
+        shift 2
+        continue
+      fi
+      if [ "$1" = "--out-name" ]; then
+        out_name="$2"
+        shift 2
+        continue
       fi
       shift
     done
     mkdir -p "$output"
     mode=$(cat '#{mode_path}')
-    if [ "$mode" = "missing-entry" ]; then
-      printf 'wasm' > "$output/app_bg.wasm"
+    if [ "$mode" = "missing-entry" ] && [ "$out_name" = "app" ]; then
+      printf 'wasm' > "$output/${out_name}_bg.wasm"
       exit 0
     fi
-    printf "const wasm = new URL('app_bg.wasm', import.meta.url);\\n/* %s */\\nexport default async function init() { return wasm; }\\n" "$mode" > "$output/app.js"
-    printf 'wasm-%s' "$mode" > "$output/app_bg.wasm"
+    if [ "$mode" = "missing-worker" ] && [ "$out_name" = "worker" ]; then
+      exit 0
+    fi
+    printf "const wasm = new URL('${out_name}_bg.wasm', import.meta.url);\\n/* %s */\\nexport default async function init() { return wasm; }\\n" "$mode" > "$output/${out_name}.js"
+    printf 'wasm-%s' "$mode" > "$output/${out_name}_bg.wasm"
     """)
 
     %{cargo: cargo, env: env, mode: mode_path}

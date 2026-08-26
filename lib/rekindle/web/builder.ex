@@ -23,6 +23,7 @@ defmodule Rekindle.Web.Builder do
 
   defp build(project, target, profile, options, temporary) do
     generation = generation()
+    main_out = if target.workers == [], do: "app", else: "main"
 
     with {:ok, cargo} <-
            Rekindle.Cargo.build(project, target, profile, cargo_options(options)),
@@ -31,7 +32,10 @@ defmodule Rekindle.Web.Builder do
              Rekindle.Toolchain.wasm_bindgen_version(),
              toolchain_options(options)
            ),
-         :ok <- bindgen(wasm_bindgen, cargo.artifact, temporary, options),
+         :ok <- bindgen(wasm_bindgen, cargo.artifact, temporary, main_out, options),
+         {:ok, workers} <-
+           build_workers(project, target, profile, wasm_bindgen, temporary, options),
+         :ok <- write_wrapper(temporary, workers),
          :ok <- copy_public(project.client_root, temporary),
          :ok <- ensure_entry(temporary),
          {:ok, generation_root} <- publish(project, profile, temporary, generation) do
@@ -45,7 +49,8 @@ defmodule Rekindle.Web.Builder do
           binary: cargo.binary,
           rust_target: cargo.target,
           target_directory: cargo.target_directory,
-          diagnostics: cargo.diagnostics
+          diagnostics: cargo.diagnostics,
+          workers: workers
         }
       }
 
@@ -73,8 +78,8 @@ defmodule Rekindle.Web.Builder do
     end
   end
 
-  defp bindgen(executable, artifact, output, options) do
-    arguments = [artifact, "--target", "web", "--out-dir", output, "--out-name", "app"]
+  defp bindgen(executable, artifact, output, out_name, options) do
+    arguments = [artifact, "--target", "web", "--out-dir", output, "--out-name", out_name]
 
     case Process.run(executable, arguments,
            cd: Path.dirname(artifact),
@@ -104,6 +109,77 @@ defmodule Rekindle.Web.Builder do
     end
   end
 
+  defp build_workers(project, target, profile, wasm_bindgen, temporary, options) do
+    Enum.reduce_while(target.workers, {:ok, []}, fn worker, {:ok, workers} ->
+      case build_worker(project, target, profile, worker, wasm_bindgen, temporary, options) do
+        {:ok, worker_result} -> {:cont, {:ok, [worker_result | workers]}}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+    |> case do
+      {:ok, workers} -> {:ok, Enum.reverse(workers)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp build_worker(project, target, profile, worker, wasm_bindgen, temporary, options) do
+    directory = Path.join([temporary, "workers", worker.name])
+
+    with {:ok, cargo} <-
+           Rekindle.Cargo.build_worker(project, target, worker, profile, cargo_options(options)),
+         :ok <- create_worker_directory(directory),
+         :ok <- bindgen(wasm_bindgen, cargo.artifact, directory, "worker", options),
+         :ok <- ensure_worker(directory) do
+      {:ok,
+       %{
+         name: worker.name,
+         url: "workers/" <> worker.name <> "/worker.js",
+         package: cargo.package,
+         binary: cargo.binary
+       }}
+    end
+  end
+
+  defp create_worker_directory(directory) do
+    case File.mkdir_p(directory) do
+      :ok -> :ok
+      {:error, reason} -> file_error(:worker_directory, directory, reason)
+    end
+  end
+
+  defp ensure_worker(directory) do
+    if File.regular?(Path.join(directory, "worker.js")) and
+         File.regular?(Path.join(directory, "worker_bg.wasm")) do
+      :ok
+    else
+      error(:missing_worker, "wasm-bindgen did not produce worker.js and worker_bg.wasm")
+    end
+  end
+
+  defp write_wrapper(_temporary, []), do: :ok
+
+  defp write_wrapper(temporary, workers) do
+    entries =
+      Enum.map_join(workers, ",\n", fn worker ->
+        "  " <>
+          inspect(worker.name) <>
+          ": new URL(" <> inspect(worker.url) <> ", import.meta.url).href"
+      end)
+
+    wrapper =
+      "import init from \"./main.js\";\n\n" <>
+        "export const workers = Object.freeze({\n" <>
+        entries <>
+        "\n});\n\n" <>
+        "globalThis[Symbol.for(\"rekindle.workers\")] = workers;\n\n" <>
+        "export default init;\n"
+
+    case File.write(Path.join(temporary, @entry), wrapper) do
+      :ok -> :ok
+      {:error, reason} -> file_error(:wrapper_write, Path.join(temporary, @entry), reason)
+    end
+  end
+
   defp copy_public(client_root, destination) do
     source = Path.join(client_root, "public")
 
@@ -123,12 +199,17 @@ defmodule Rekindle.Web.Builder do
 
         case File.stat(from) do
           {:ok, %{type: :directory}} ->
-            with :ok <- File.mkdir(to),
-                 :ok <- copy_directory(from, to) do
-              {:cont, :ok}
+            if File.exists?(to) do
+              {:halt,
+               error(:asset_collision, "public asset collides with generated output: #{name}")}
             else
-              {:error, %Error{} = error} -> {:halt, {:error, error}}
-              {:error, reason} -> {:halt, file_error(:copy_public, to, reason)}
+              with :ok <- File.mkdir(to),
+                   :ok <- copy_directory(from, to) do
+                {:cont, :ok}
+              else
+                {:error, %Error{} = error} -> {:halt, {:error, error}}
+                {:error, reason} -> {:halt, file_error(:copy_public, to, reason)}
+              end
             end
 
           {:ok, %{type: :regular}} ->
