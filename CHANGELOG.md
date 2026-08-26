@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.13 - 2026-08-27
+
 - Build and publish configured auxiliary WebAssembly worker binaries in the
   same immutable Web generation as the main application.
 
