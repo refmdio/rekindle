@@ -31,7 +31,7 @@ defmodule Rekindle.BuildTest do
              Rekindle.build(:web)
   end
 
-  test "rejects unknown and disabled targets before accessing an entry", %{root: root} do
+  test "rejects unknown and disabled targets before invoking Cargo", %{root: root} do
     Application.put_env(:rekindle_build_test, Rekindle,
       plugin: Rekindle.Plugin.GPUI,
       targets: [desktop: [features: []]]
@@ -42,22 +42,6 @@ defmodule Rekindle.BuildTest do
 
     assert {:error, %Rekindle.Build.Error{kind: :disabled_target}} =
              Rekindle.build(:web, otp_app: :rekindle_build_test, project_root: root)
-  end
-
-  test "rejects missing canonical entries before dispatch", %{root: root} do
-    Application.put_env(:rekindle_build_test, Rekindle,
-      plugin: Rekindle.Plugin.GPUI,
-      targets: [desktop: [features: []]]
-    )
-
-    assert {:error, %Rekindle.Build.Error{kind: :missing_entry, message: message}} =
-             Rekindle.build(:desktop,
-               otp_app: :rekindle_build_test,
-               project_root: root,
-               profile: :release
-             )
-
-    assert message =~ "client/src/bin/desktop.rs"
   end
 
   test "returns a Cargo artifact without starting it", %{root: root} do

@@ -43,12 +43,12 @@ defmodule Rekindle.Cargo do
 
   @spec resolve(Metadata.t(), Rekindle.Config.t(), Target.t()) ::
           {:ok, Metadata.package(), String.t()} | {:error, Error.t()}
-  def resolve(metadata, project, target) do
+  def resolve(metadata, _project, target) do
     workspace_packages =
       Enum.filter(metadata.packages, &MapSet.member?(metadata.workspace_members, &1.id))
 
     with {:ok, package} <- package(workspace_packages, target.package),
-         {:ok, binary} <- binary(package, project, target) do
+         {:ok, binary} <- binary(package, target) do
       {:ok, package, binary}
     end
   end
@@ -81,17 +81,12 @@ defmodule Rekindle.Cargo do
     end
   end
 
-  defp binary(package, project, target) do
-    expected_entry =
-      project.client_root
-      |> Path.join(Path.relative_to(target.entry, "client"))
-      |> Path.expand()
+  defp binary(package, target) do
+    name = target.binary || Atom.to_string(target.name)
 
     candidates =
       Enum.filter(package.targets, fn candidate ->
-        "bin" in candidate["kind"] and
-          (is_nil(target.binary) or candidate["name"] == target.binary) and
-          Path.expand(candidate["src_path"]) == expected_entry
+        "bin" in candidate["kind"] and candidate["name"] == name
       end)
 
     case candidates do
@@ -101,11 +96,14 @@ defmodule Rekindle.Cargo do
       [] ->
         error(
           :binary_not_found,
-          "Cargo package #{inspect(package.name)} has no binary for #{target.entry}"
+          "Cargo package #{inspect(package.name)} has no binary named #{inspect(name)}"
         )
 
       _ ->
-        error(:ambiguous_binary, "Cargo metadata returned multiple binaries for #{target.entry}")
+        error(
+          :ambiguous_binary,
+          "Cargo metadata returned multiple binaries named #{inspect(name)}"
+        )
     end
   end
 
