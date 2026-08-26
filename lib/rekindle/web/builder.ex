@@ -128,7 +128,8 @@ defmodule Rekindle.Web.Builder do
     with {:ok, cargo} <-
            Rekindle.Cargo.build_worker(project, target, worker, profile, cargo_options(options)),
          :ok <- create_worker_directory(directory),
-         :ok <- bindgen(wasm_bindgen, cargo.artifact, directory, "worker", options),
+         :ok <- bindgen(wasm_bindgen, cargo.artifact, directory, "bindings", options),
+         :ok <- write_worker_entry(directory),
          :ok <- ensure_worker(directory) do
       {:ok,
        %{
@@ -147,12 +148,26 @@ defmodule Rekindle.Web.Builder do
     end
   end
 
+  defp write_worker_entry(directory) do
+    path = Path.join(directory, "worker.js")
+    source = "import init from \"./bindings.js\";\n\nawait init();\n"
+
+    case File.write(path, source) do
+      :ok -> :ok
+      {:error, reason} -> file_error(:worker_entry, path, reason)
+    end
+  end
+
   defp ensure_worker(directory) do
     if File.regular?(Path.join(directory, "worker.js")) and
-         File.regular?(Path.join(directory, "worker_bg.wasm")) do
+         File.regular?(Path.join(directory, "bindings.js")) and
+         File.regular?(Path.join(directory, "bindings_bg.wasm")) do
       :ok
     else
-      error(:missing_worker, "wasm-bindgen did not produce worker.js and worker_bg.wasm")
+      error(
+        :missing_worker,
+        "the worker bootstrap or wasm-bindgen bindings are missing"
+      )
     end
   end
 

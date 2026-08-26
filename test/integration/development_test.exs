@@ -321,13 +321,14 @@ defmodule Rekindle.DevelopmentTest do
 
     worker = request("/@rekindle/web/#{generation}/workers/storage/worker.js", options)
     assert worker.status == 200
+    assert worker.resp_body == "import init from \"./bindings.js\";\n\nawait init();\n"
 
     assert Plug.Conn.get_resp_header(worker, "content-type") == [
              "text/javascript; charset=utf-8"
            ]
 
     worker_wasm =
-      request("/@rekindle/web/#{generation}/workers/storage/worker_bg.wasm", options)
+      request("/@rekindle/web/#{generation}/workers/storage/bindings_bg.wasm", options)
 
     assert worker_wasm.status == 200
     assert Plug.Conn.get_resp_header(worker_wasm, "content-type") == ["application/wasm"]
@@ -422,6 +423,38 @@ defmodule Rekindle.DevelopmentTest do
     assert :ok = Rekindle.Development.State.clear_error(project)
     assert_receive :browser_document_requested, 10_000
     assert_receive {:browser_loaded, "second"}, 10_000
+    assert Process.alive?(browser_process)
+    assert :ok = stop_supervised(browser_id)
+    refute Process.alive?(browser_process)
+  end
+
+  test "starts a published auxiliary module worker in the browser", %{root: root} do
+    Application.put_env(:rekindle_development_test, Rekindle,
+      plugin: Rekindle.Plugin.Egui,
+      targets: [web: [], desktop: []]
+    )
+
+    publish_web(root, """
+    export default async function init() {
+      const worker = new Worker(
+        new URL("./workers/storage/worker.js", import.meta.url),
+        {type: "module"}
+      );
+      worker.addEventListener("message", async ({data}) => {
+        if (data === "worker-ready") {
+          await fetch("/__test/loaded/worker", {method: "POST"});
+        }
+      });
+    }
+    """)
+
+    {browser, url, browser_directory} = start_browser_server(root, :reload)
+    on_exit(fn -> File.rm_rf(browser_directory) end)
+
+    {browser_id, browser_process} = run_browser(browser, url, browser_directory)
+
+    assert_receive :browser_document_requested, @browser_start_timeout
+    assert_receive {:browser_loaded, "worker"}, 10_000
     assert Process.alive?(browser_process)
     assert :ok = stop_supervised(browser_id)
     refute Process.alive?(browser_process)
@@ -642,11 +675,16 @@ defmodule Rekindle.DevelopmentTest do
 
     File.write!(
       Path.join(temporary, "workers/storage/worker.js"),
-      "export default async function init() {}"
+      "import init from \"./bindings.js\";\n\nawait init();\n"
     )
 
     File.write!(
-      Path.join(temporary, "workers/storage/worker_bg.wasm"),
+      Path.join(temporary, "workers/storage/bindings.js"),
+      "export default async function init() { postMessage(\"worker-ready\"); }"
+    )
+
+    File.write!(
+      Path.join(temporary, "workers/storage/bindings_bg.wasm"),
       <<0, 97, 115, 109>>
     )
 
