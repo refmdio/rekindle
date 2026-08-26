@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.1.12 - 2026-08-26
+
+- Resolve Web and desktop binaries from the selected Cargo workspace package
+  instead of requiring entry files at the client root.
+
 ## 0.1.11 - 2026-08-26
 
 - Make the one-shot Igniter quick start complete in non-interactive
