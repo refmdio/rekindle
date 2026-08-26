@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Build and publish configured auxiliary WebAssembly worker binaries in the
+  same immutable Web generation as the main application.
+
 ## 0.1.12 - 2026-08-26
 
 - Resolve Web and desktop binaries from the selected Cargo workspace package

@@ -319,6 +319,19 @@ defmodule Rekindle.DevelopmentTest do
     assert wasm.status == 200
     assert Plug.Conn.get_resp_header(wasm, "content-type") == ["application/wasm"]
 
+    worker = request("/@rekindle/web/#{generation}/workers/storage/worker.js", options)
+    assert worker.status == 200
+
+    assert Plug.Conn.get_resp_header(worker, "content-type") == [
+             "text/javascript; charset=utf-8"
+           ]
+
+    worker_wasm =
+      request("/@rekindle/web/#{generation}/workers/storage/worker_bg.wasm", options)
+
+    assert worker_wasm.status == 200
+    assert Plug.Conn.get_resp_header(worker_wasm, "content-type") == ["application/wasm"]
+
     runtime = request("/@rekindle/runtime.js", options)
     assert runtime.status == 200
     assert runtime.resp_body =~ "navigator.gpu"
@@ -625,6 +638,17 @@ defmodule Rekindle.DevelopmentTest do
     File.mkdir_p!(temporary)
     File.write!(Path.join(temporary, "app.js"), source)
     File.write!(Path.join(temporary, "app_bg.wasm"), <<0, 97, 115, 109>>)
+    File.mkdir_p!(Path.join(temporary, "workers/storage"))
+
+    File.write!(
+      Path.join(temporary, "workers/storage/worker.js"),
+      "export default async function init() {}"
+    )
+
+    File.write!(
+      Path.join(temporary, "workers/storage/worker_bg.wasm"),
+      <<0, 97, 115, 109>>
+    )
 
     generation =
       16

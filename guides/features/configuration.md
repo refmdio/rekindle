@@ -38,6 +38,9 @@ Each target accepts:
   entry.
 - `:profiles` — Cargo profile names for Rekindle's `:dev` and `:release`
   modes. Defaults to `[dev: "dev", release: "release"]`.
+- `:workers` — Web-only auxiliary WebAssembly workers keyed by a safe URL
+  segment. Each worker accepts `:package`, `:binary`, and `:features`; its
+  features default to `["web"]`.
 
 For example:
 
@@ -62,3 +65,31 @@ config :my_app, Rekindle,
 
 `mix rekindle.doctor` validates the effective configuration and Cargo metadata
 without changing the project.
+
+## Auxiliary Web workers
+
+Configure a dedicated Rust binary when browser APIs require a Web Worker:
+
+```elixir
+config :my_app, Rekindle,
+  plugin: Rekindle.Plugin.GPUI,
+  targets: [
+    web: [
+      package: "editor_client",
+      workers: [
+        storage: [
+          package: "storage_worker",
+          binary: "storage-worker",
+          features: ["web"]
+        ]
+      ]
+    ]
+  ]
+```
+
+Rekindle builds each worker for `wasm32-unknown-unknown`, runs wasm-bindgen,
+and publishes it in the same immutable generation as the main module. The
+generated entry module exports a frozen `workers` object whose values are
+module URL strings. It also exposes the same object at
+`globalThis[Symbol.for("rekindle.workers")]` for Rust applications that start
+through the default module export.

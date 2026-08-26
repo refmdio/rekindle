@@ -224,6 +224,60 @@ defmodule Rekindle.CargoTest do
              Cargo.build(project, target(:desktop), :dev, cargo: cargo, timeout: 100)
   end
 
+  test "builds a configured auxiliary Web worker", %{project: project} do
+    {cargo, arguments_file, _started_file, _metadata_cwd_file, _build_cwd_file} =
+      fake_cargo(project, :worker_artifact)
+
+    worker = %Rekindle.Config.Worker{
+      name: "storage",
+      package: "fixture_ui",
+      binary: "storage-worker",
+      features: ["web"]
+    }
+
+    assert {:ok, result} =
+             Cargo.build_worker(project, target(:web), worker, :dev, cargo: cargo)
+
+    assert result.package == "fixture_ui"
+    assert result.binary == "storage-worker"
+    assert result.target == "wasm32-unknown-unknown"
+    assert String.ends_with?(result.artifact, ".wasm")
+
+    arguments = File.read!(arguments_file) |> String.split("\n", trim: true)
+
+    assert arguments == [
+             "build",
+             "--manifest-path",
+             Path.join(project.client_root, "Cargo.toml"),
+             "--message-format=json-render-diagnostics",
+             "--package",
+             "fixture_ui",
+             "--bin",
+             "storage-worker",
+             "--profile",
+             "dev",
+             "--target",
+             "wasm32-unknown-unknown",
+             "--features",
+             "web"
+           ]
+  end
+
+  test "rejects a worker whose binary is missing from Cargo metadata", %{project: project} do
+    {cargo, _arguments_file, _started_file, _metadata_cwd_file, _build_cwd_file} =
+      fake_cargo(project, :artifact)
+
+    worker = %Rekindle.Config.Worker{
+      name: "storage",
+      package: "fixture_ui",
+      binary: "missing-worker",
+      features: ["web"]
+    }
+
+    assert {:error, %Cargo.Error{kind: :binary_not_found}} =
+             Cargo.build_worker(project, target(:web), worker, :dev, cargo: cargo)
+  end
+
   defp target(name) do
     %Config.Target{
       name: name,
@@ -271,6 +325,7 @@ defmodule Rekindle.CargoTest do
       case mode do
         :mismatched_artifact -> "other"
         :desktop_artifact -> "desktop"
+        :worker_artifact -> "storage-worker"
         _ -> "web"
       end
 
@@ -363,6 +418,11 @@ defmodule Rekindle.CargoTest do
           "name" => "web",
           "kind" => ["bin"],
           "src_path" => Path.join(project.client_root, "src/bin/web.rs")
+        },
+        %{
+          "name" => "storage-worker",
+          "kind" => ["bin"],
+          "src_path" => Path.join(project.client_root, "src/bin/storage-worker.rs")
         }
       ],
       dependencies: ["gpui"]
