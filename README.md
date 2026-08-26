@@ -32,8 +32,13 @@ mix igniter.new my_app \
   --with phx.new \
   --install rekindle \
   --plugin gpui \
-  --targets web,desktop
+  --targets web,desktop \
+  --yes
 ```
+
+`--yes` accepts Igniter's package confirmation so the one-shot flow also works
+in non-interactive environments. Without it, answer the package prompt before
+Igniter can install Rekindle.
 
 Then prepare the project and start Phoenix:
 
