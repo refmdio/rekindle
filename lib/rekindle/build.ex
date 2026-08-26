@@ -20,8 +20,7 @@ defmodule Rekindle.Build do
 
     with :ok <- validate_target(target),
          :ok <- validate_profile(profile),
-         {:ok, target_config} <- enabled_target(project, target),
-         :ok <- entry_exists(project, target_config) do
+         {:ok, target_config} <- enabled_target(project, target) do
       dispatch(project, target_config, profile, options)
     end
   end
@@ -47,19 +46,6 @@ defmodule Rekindle.Build do
           :disabled_target,
           "#{target} is not enabled; add it to the Rekindle :targets configuration or rerun the installer with --targets"
         )
-    end
-  end
-
-  defp entry_exists(project, target) do
-    path = Path.join(project.root, target.entry)
-
-    if File.regular?(path) do
-      :ok
-    else
-      error(
-        :missing_entry,
-        "#{target.name} is enabled but #{target.entry} is missing; restore the entry or disable the target"
-      )
     end
   end
 

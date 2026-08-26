@@ -71,6 +71,17 @@ defmodule Rekindle.CargoTest do
     assert Path.basename(result.artifact) == "desktop"
   end
 
+  test "builds a binary from a nested workspace package", %{project: project} do
+    File.rm_rf!(project.client_root)
+    File.cp_r!("test/fixtures/cargo_workspace", project.client_root)
+    target = %{target(:desktop) | package: "fixture_ui", features: ["desktop"]}
+
+    assert {:ok, result} = Cargo.build(project, target, :dev)
+    assert result.package == "fixture_ui"
+    assert result.binary == "desktop"
+    assert File.regular?(result.artifact)
+  end
+
   test "discovers the Web Wasm artifact from Cargo messages", %{project: project} do
     target = target(:web)
     cargo = rustup_path("cargo")
@@ -99,6 +110,36 @@ defmodule Rekindle.CargoTest do
 
     assert {:error, %Cargo.Error{kind: :package_not_found}} =
              Cargo.build(project, target, :dev)
+  end
+
+  test "resolves a binary from a nested workspace package", %{project: project} do
+    package = cargo_package(project, "fixture_ui", "fixture_ui 0.1.0")
+
+    nested = %{
+      package
+      | manifest_path: Path.join(project.client_root, "crates/fixture_ui/Cargo.toml"),
+        targets:
+          Enum.map(package.targets, fn target ->
+            %{
+              target
+              | "src_path" =>
+                  Path.join(
+                    project.client_root,
+                    "crates/fixture_ui/src/bin/#{target["name"]}.rs"
+                  )
+            }
+          end)
+    }
+
+    metadata = %Cargo.Metadata{
+      packages: [nested],
+      workspace_members: MapSet.new([nested.id]),
+      target_directory: Path.join(project.client_root, "target")
+    }
+
+    configured = %{target(:web) | package: "fixture_ui"}
+
+    assert {:ok, ^nested, "web"} = Cargo.resolve(metadata, project, configured)
   end
 
   test "passes the configured Cargo selection and build arguments exactly", %{project: project} do
