@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.11 - 2026-08-26
+
+- Make the one-shot Igniter quick start complete in non-interactive
+  environments by accepting package installation explicitly.
+- Update the built-in GPUI client template to the current Zed GPUI revision.
+
 ## 0.1.10 - 2026-07-30
 
 - Push Web development build state over WebSocket and reload the page when a
