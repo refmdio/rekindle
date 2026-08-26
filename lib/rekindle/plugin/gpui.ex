@@ -6,7 +6,7 @@ defmodule Rekindle.Plugin.GPUI do
   alias Rekindle.Plugin.{Cargo, Spec}
   alias Rekindle.Plugin.Cargo.Dependency
 
-  @zed_revision "18f35ffac2da72ccdfb0e1bf756218fa1995162b"
+  @zed_revision "55007f518bc1d49e6b3291c5eaa1aabf649b36fd"
 
   @impl true
   def name, do: "gpui"
