@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.14 - 2026-08-27
+
 - Start auxiliary WebAssembly workers through a generated module entry that
   initializes their wasm-bindgen bindings.
 
