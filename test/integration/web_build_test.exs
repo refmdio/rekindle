@@ -159,7 +159,11 @@ defmodule Rekindle.WebBuildTest do
     assert File.regular?(Path.join(generation_root, "main.js"))
     assert File.regular?(Path.join(generation_root, "main_bg.wasm"))
     assert File.regular?(Path.join(generation_root, "workers/storage/worker.js"))
-    assert File.regular?(Path.join(generation_root, "workers/storage/worker_bg.wasm"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/bindings.js"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/bindings_bg.wasm"))
+
+    worker = File.read!(Path.join(generation_root, "workers/storage/worker.js"))
+    assert worker == "import init from \"./bindings.js\";\n\nawait init();\n"
 
     wrapper = File.read!(result.artifact)
     assert wrapper =~ ~s(import init from "./main.js";)
@@ -180,7 +184,8 @@ defmodule Rekindle.WebBuildTest do
     assert File.regular?(Path.join(generation_root, "main.js"))
     assert File.regular?(Path.join(generation_root, "main_bg.wasm"))
     assert File.regular?(Path.join(generation_root, "workers/storage/worker.js"))
-    assert File.regular?(Path.join(generation_root, "workers/storage/worker_bg.wasm"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/bindings.js"))
+    assert File.regular?(Path.join(generation_root, "workers/storage/bindings_bg.wasm"))
 
     entry = File.read!(Path.join(root, "priv/static/rekindle/entry.js"))
     assert entry =~ "// Rekindle generation: #{result.metadata.generation}"
@@ -388,7 +393,7 @@ defmodule Rekindle.WebBuildTest do
       printf 'wasm' > "$output/${out_name}_bg.wasm"
       exit 0
     fi
-    if [ "$mode" = "missing-worker" ] && [ "$out_name" = "worker" ]; then
+    if [ "$mode" = "missing-worker" ] && [ "$out_name" = "bindings" ]; then
       exit 0
     fi
     printf "const wasm = new URL('${out_name}_bg.wasm', import.meta.url);\\n/* %s */\\nexport default async function init() { return wasm; }\\n" "$mode" > "$output/${out_name}.js"
