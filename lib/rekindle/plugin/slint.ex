@@ -15,8 +15,8 @@ defmodule Rekindle.Plugin.Slint do
       name: name(),
       dependency: "slint",
       source: {:rekindle, "templates/client/slint"},
+      lockfile: "Cargo.lock",
       files: %{
-        "Cargo.lock" => "Cargo.lock",
         "build.rs" => "build.rs",
         "src/lib.rs" => "src/lib.rs",
         "ui/app-window.slint" => "ui/app-window.slint"
@@ -28,19 +28,19 @@ defmodule Rekindle.Plugin.Slint do
       cargo: %Cargo{
         dependencies: [],
         dev_dependencies: [
-          %Dependency{name: "i-slint-backend-testing", version: "=1.16.1"}
+          %Dependency{name: "i-slint-backend-testing", version: "=1.19.1"}
         ],
         target_dependencies: [
           {"cfg(not(target_arch = \"wasm32\"))",
            [
-             %Dependency{name: "slint", version: "=1.16.1"}
+             %Dependency{name: "slint", version: "=1.19.1"}
            ]},
           {"cfg(target_arch = \"wasm32\")",
            [
-             %Dependency{name: "i-slint-backend-winit", version: "=1.16.1"},
+             %Dependency{name: "i-slint-backend-winit", version: "=1.19.1"},
              %Dependency{
                name: "slint",
-               version: "=1.16.1",
+               version: "=1.19.1",
                default_features: false,
                features: ["compat-1-2", "renderer-femtovg", "backend-winit", "std"]
              },
@@ -56,10 +56,10 @@ defmodule Rekindle.Plugin.Slint do
            ]}
         ],
         build_dependencies: [
-          %Dependency{name: "slint-build", version: "=1.16.1"}
+          %Dependency{name: "slint-build", version: "=1.19.1"}
         ]
       },
-      toolchain: "stable",
+      toolchain: "1.100.0",
       web: %Spec.Web{
         graphics: :webgl2,
         host: ~s(<canvas id="canvas"></canvas>),

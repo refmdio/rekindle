@@ -91,9 +91,9 @@ defmodule Rekindle.DevelopmentTest do
         "rekindle-development-#{System.unique_integer([:positive, :monotonic])}"
       )
 
-    File.mkdir_p!(Path.join(root, "client/src/bin"))
-    File.write!(Path.join(root, "client/src/bin/web.rs"), "fn main() {}\n")
-    File.write!(Path.join(root, "client/src/bin/desktop.rs"), "fn main() {}\n")
+    File.mkdir_p!(Path.join(root, "crates/app/src/bin"))
+    File.write!(Path.join(root, "crates/app/src/bin/web.rs"), "fn main() {}\n")
+    File.write!(Path.join(root, "crates/app/src/bin/desktop.rs"), "fn main() {}\n")
 
     Application.put_env(:rekindle_development_test, Rekindle,
       plugin: Rekindle.Plugin.GPUI,
@@ -335,7 +335,7 @@ defmodule Rekindle.DevelopmentTest do
 
     runtime = request("/@rekindle/runtime.js", options)
     assert runtime.status == 200
-    assert runtime.resp_body =~ "navigator.gpu"
+    assert runtime.resp_body =~ ~s{probe.getContext("webgl2")}
     assert runtime.resp_body =~ "await module.default();"
     assert runtime.resp_body =~ ~s(id = "rekindle-status")
     assert runtime.resp_body =~ ~s(new CustomEvent("rekindle:ready")
@@ -545,7 +545,7 @@ defmodule Rekindle.DevelopmentTest do
   end
 
   test "starts one supervised Web runtime from requests", %{root: root} do
-    File.write!(Path.join(root, "client/Cargo.toml"), """
+    File.write!(Path.join(root, "crates/app/Cargo.toml"), """
     [package]
     name = "request-driven-client"
     version = "0.1.0"

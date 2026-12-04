@@ -10,8 +10,9 @@ defmodule Rekindle.TestTest do
         "rekindle-test-#{System.unique_integer([:positive, :monotonic])}"
       )
 
-    client = Path.join(root, "client")
+    client = Path.join(root, "crates/app")
     File.mkdir_p!(root)
+    File.mkdir_p!(Path.dirname(client))
     File.cp_r!("test/fixtures/cargo_project", client)
     File.write!(Path.join(client, "src/lib.rs"), "pub fn shared() {}\n")
 
@@ -95,7 +96,7 @@ defmodule Rekindle.TestTest do
   defp fake_cargo(root, options \\ []) do
     cargo = Path.join(root, "cargo")
     trace = Path.join(root, "cargo-trace")
-    manifest = Path.join(root, "client/Cargo.toml")
+    manifest = Path.join(root, "crates/app/Cargo.toml")
     package_id = "fixture_ui 0.1.0"
 
     metadata =
@@ -109,24 +110,25 @@ defmodule Rekindle.TestTest do
               %{
                 "name" => "fixture_ui",
                 "kind" => ["lib"],
-                "src_path" => Path.join(root, "client/src/lib.rs")
+                "src_path" => Path.join(root, "crates/app/src/lib.rs")
               },
               %{
                 "name" => "web",
                 "kind" => ["bin"],
-                "src_path" => Path.join(root, "client/src/bin/web.rs")
+                "src_path" => Path.join(root, "crates/app/src/bin/web.rs")
               },
               %{
                 "name" => "desktop",
                 "kind" => ["bin"],
-                "src_path" => Path.join(root, "client/src/bin/desktop.rs")
+                "src_path" => Path.join(root, "crates/app/src/bin/desktop.rs")
               }
             ],
-            "dependencies" => [%{"name" => "gpui"}]
+            "dependencies" => [%{"name" => "gpui-kit"}]
           }
         ],
         "workspace_members" => [package_id],
-        "target_directory" => Path.join(root, "client/target")
+        "workspace_root" => root,
+        "target_directory" => Path.join(root, "crates/app/target")
       })
 
     failure =

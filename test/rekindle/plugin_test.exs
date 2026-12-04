@@ -33,7 +33,7 @@ defmodule Rekindle.PluginTest do
     assert {:ok, {CustomPlugin, [host: _host], spec}} = Plugin.load(plugin)
     assert spec.name == "custom"
     assert spec.web.host == ~s(<canvas id="custom"></canvas>)
-    assert Client.render(plugin, [:desktop])["src/bin/desktop.rs"] =~ "client::open"
+    assert client_files(render!(plugin, [:desktop]))["src/bin/desktop.rs"] =~ "app::open"
   end
 
   test "rejects incomplete Cargo dependencies" do
@@ -51,61 +51,39 @@ defmodule Rekindle.PluginTest do
 
     for {name, module} <- @plugins do
       spec = Plugin.spec(module)
-      both = Client.render(module, [:web, :desktop])
-      web = Client.render(module, [:web])
-      desktop = Client.render(module, [:desktop])
+      rendered = render!(module, [:web, :desktop])
+      both = client_files(rendered)
+      root = root_files(rendered)
+      web = client_files(render!(module, [:web]))
+      desktop = client_files(render!(module, [:desktop]))
 
       expected_files =
         case name do
-          :gpui ->
-            [
-              "Cargo.lock",
-              "Cargo.toml",
-              "rust-toolchain.toml",
-              "src/lib.rs"
-            ]
-
-          :egui ->
-            [
-              "Cargo.lock",
-              "Cargo.toml",
-              "rust-toolchain.toml",
-              "src/app.rs",
-              "src/lib.rs"
-            ]
-
-          :slint ->
-            [
-              "Cargo.lock",
-              "Cargo.toml",
-              "build.rs",
-              "rust-toolchain.toml",
-              "src/lib.rs",
-              "ui/app-window.slint"
-            ]
-
-          :iced ->
-            [
-              "Cargo.lock",
-              "Cargo.toml",
-              "rust-toolchain.toml",
-              "src/lib.rs"
-            ]
+          :gpui -> ["Cargo.toml", "assets/fonts/OFL.txt", "src/lib.rs"]
+          :egui -> ["Cargo.toml", "src/app.rs", "src/lib.rs"]
+          :slint -> ["Cargo.toml", "build.rs", "src/lib.rs", "ui/app-window.slint"]
+          :iced -> ["Cargo.toml", "src/lib.rs"]
         end
 
       assert Map.keys(both) |> Enum.sort() ==
                Enum.sort(expected_files ++ ["src/bin/desktop.rs", "src/bin/web.rs"])
+
+      assert Map.keys(root) |> Enum.sort() == ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml"]
+      assert root["Cargo.toml"] =~ ~s(members = ["crates/app"])
+      assert root["Cargo.toml"] =~ "[profile." or spec.cargo.profiles == []
+      refute both["Cargo.toml"] =~ "[profile."
+      assert root["rust-toolchain.toml"] =~ ~s(channel = "#{spec.toolchain}")
 
       assert Map.has_key?(web, "src/bin/web.rs")
       refute Map.has_key?(web, "src/bin/desktop.rs")
       assert Map.has_key?(desktop, "src/bin/desktop.rs")
       refute Map.has_key?(desktop, "src/bin/web.rs")
 
-      assert both["Cargo.toml"] =~ ~s(name = "client")
-      assert both["Cargo.lock"] =~ ~s(name = "client")
+      assert both["Cargo.toml"] =~ ~s(name = "app")
+      assert root["Cargo.lock"] =~ ~s(name = "app")
       assert both["Cargo.toml"] =~ spec.dependency
 
-      assert_framework_entrypoints(name, both)
+      assert_framework_entrypoints(name, both, root)
 
       assert both["Cargo.toml"] =~
                ~s(wasm-bindgen = "=#{Rekindle.Toolchain.wasm_bindgen_version()}")
@@ -115,13 +93,57 @@ defmodule Rekindle.PluginTest do
       end
 
       assert both["src/lib.rs"] != ""
-      assert both["src/bin/web.rs"] =~ "client"
-      assert both["src/bin/desktop.rs"] =~ "client"
+      assert both["src/bin/web.rs"] =~ "app::"
+      assert both["src/bin/desktop.rs"] =~ "app::"
+
+      for {destination, source} <- Client.assets(module, "crates/app") do
+        assert String.starts_with?(destination, "crates/app/")
+        assert File.regular?(source)
+      end
     end
   end
 
+  test "names the client package after the configured client directory" do
+    for {_name, module} <- @plugins do
+      rendered = render!(module, [:web, :desktop], "apps/editor-ui")
+      client = client_files(rendered, "apps/editor-ui")
+      root = root_files(rendered, "apps/editor-ui")
+
+      assert root["Cargo.toml"] =~ ~s(members = ["apps/editor-ui"])
+      assert client["Cargo.toml"] =~ ~s(name = "editor-ui")
+      assert client["src/bin/desktop.rs"] =~ "editor_ui::"
+      refute client["src/bin/desktop.rs"] =~ ~r/\bapp::/
+
+      names =
+        Regex.scan(~r/\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"/, root["Cargo.lock"])
+        |> Enum.map(fn [_match, name, _version] -> name end)
+
+      assert "editor-ui" in names
+      refute "app" in names
+      assert names == Enum.sort(names)
+    end
+  end
+
+  test "rejects a client package name that collides with a dependency" do
+    lockfile = """
+    version = 4
+
+    [[package]]
+    name = "app"
+    version = "0.1.0"
+
+    [[package]]
+    name = "log"
+    version = "0.4.0"
+    source = "registry+https://github.com/rust-lang/crates.io-index"
+    """
+
+    assert {:error, message} = Client.rename(lockfile, "log")
+    assert message =~ "dependency"
+  end
+
   test "keeps host and graphics requirements with each plugin" do
-    assert %{web: %{graphics: :webgpu, host: "", style: gpui_style}} =
+    assert %{web: %{graphics: :webgl2, host: "", style: gpui_style}} =
              Plugin.spec(Rekindle.Plugin.GPUI)
 
     assert gpui_style =~ "body > canvas"
@@ -163,7 +185,8 @@ defmodule Rekindle.PluginTest do
     for {name, module} <- selected_plugins() do
       for targets <- [[:web], [:desktop], [:web, :desktop]] do
         root = tmp_dir("#{name}-#{Enum.join(targets, "-")}")
-        write(root, Client.render(module, targets))
+        write(root, render!(module, targets))
+        copy_assets(root, module)
         commit_generated_client!(root)
         dependency_names = cargo_dependency_names!(root)
 
@@ -203,9 +226,9 @@ defmodule Rekindle.PluginTest do
 
     for {name, module} <- selected_plugins() do
       root = tmp_dir("#{name}-package")
-      client = Path.join(root, "client")
-      package = "client"
-      write(client, Client.render(module, [:web, :desktop]))
+      package = "app"
+      write(root, render!(module, [:web, :desktop]))
+      copy_assets(root, module)
 
       Application.put_env(:rekindle_plugin_matrix_test, Rekindle,
         plugin: module,
@@ -215,8 +238,8 @@ defmodule Rekindle.PluginTest do
         ]
       )
 
-      cargo = rustup_tool!(client, "cargo")
-      {rustc, 0} = System.cmd("rustup", ["which", "rustc"], cd: client)
+      cargo = rustup_tool!(root, "cargo")
+      {rustc, 0} = System.cmd("rustup", ["which", "rustc"], cd: root)
 
       environment =
         System.get_env()
@@ -249,6 +272,36 @@ defmodule Rekindle.PluginTest do
     end
   end
 
+  defp render!(plugin, targets, client_path \\ "crates/app") do
+    {:ok, files} = Client.render(plugin, targets, client_path)
+    files
+  end
+
+  defp client_files(files, client_path \\ "crates/app") do
+    prefix = client_path <> "/"
+
+    for {path, contents} <- files, String.starts_with?(path, prefix), into: %{} do
+      {String.replace_prefix(path, prefix, ""), contents}
+    end
+  end
+
+  defp root_files(files, client_path \\ "crates/app") do
+    prefix = client_path <> "/"
+
+    for {path, contents} <- files,
+        not String.starts_with?(path, prefix),
+        into: %{},
+        do: {path, contents}
+  end
+
+  defp copy_assets(root, module) do
+    for {destination, source} <- Client.assets(module, "crates/app") do
+      path = Path.join(root, destination)
+      File.mkdir_p!(Path.dirname(path))
+      File.cp!(source, path)
+    end
+  end
+
   defp write(root, files) do
     Enum.each(files, fn {relative, contents} ->
       path = Path.join(root, relative)
@@ -257,20 +310,24 @@ defmodule Rekindle.PluginTest do
     end)
   end
 
-  defp assert_framework_entrypoints(:gpui, files) do
-    assert files["Cargo.toml"] =~ ~s(features = ["wayland", "x11"])
+  defp assert_framework_entrypoints(:gpui, files, _root) do
+    assert files["Cargo.toml"] =~
+             ~s(gpui-kit = { version = "0.12.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] })
+
+    assert files["Cargo.toml"] =~ ~s(features = ["gpui-fast", "test-support"])
     assert files["src/bin/web.rs"] =~ "use std::cell::OnceCell;"
-    assert files["src/bin/web.rs"] =~ "gpui_platform::web_init();"
-    assert files["src/bin/web.rs"] =~ "gpui_platform::application().run_embedded"
-    refute files["src/bin/web.rs"] =~ "single_threaded_web"
-    assert files["src/bin/desktop.rs"] =~ "gpui_platform::application().run"
-    assert files["src/lib.rs"] =~ ~S|format!("Hello, {}!", self.text)|
-    assert files["src/lib.rs"] =~ "gpui::red()"
-    assert files["Cargo.toml"] =~ ~s(features = ["test-support"])
-    assert files["src/lib.rs"] =~ "#[gpui::test]"
+    assert files["src/bin/web.rs"] =~ "gpui_kit::platform::web_init();"
+    assert files["src/bin/web.rs"] =~ "gpui_kit::platform::single_threaded_web().run_embedded"
+    assert files["src/bin/web.rs"] =~ "IBMPlexSans-Regular.ttf"
+    assert files["src/bin/web.rs"] =~ ".add_fonts("
+    assert files["src/bin/desktop.rs"] =~ "gpui_kit::application()"
+    assert files["src/lib.rs"] =~ "Label::new"
+    assert files["src/lib.rs"] =~ "Button::new"
+    assert files["src/lib.rs"] =~ "#[gpui_kit::test]"
+    assert files["assets/fonts/OFL.txt"] =~ "SIL Open Font License"
   end
 
-  defp assert_framework_entrypoints(:egui, files) do
+  defp assert_framework_entrypoints(:egui, files, _root) do
     assert files["Cargo.toml"] =~
              ~s(features = ["default_fonts", "glow", "persistence", "wayland", "x11"])
 
@@ -279,21 +336,21 @@ defmodule Rekindle.PluginTest do
     assert files["src/bin/desktop.rs"] =~ "eframe::run_native("
     assert files["src/lib.rs"] =~ "pub use app::TemplateApp;"
     assert files["src/app.rs"] =~ ~S|ui.heading("eframe template");|
-    assert files["src/app.rs"] =~ ~S|ui.text_edit_singleline(&mut self.label);|
+    assert files["src/app.rs"] =~ ~S|ui.text_edit_singleline(&mut self.label)|
     assert files["src/app.rs"] =~ "egui::Slider::new"
-    assert files["Cargo.toml"] =~ ~s(egui_kittest = { version = "=0.35.0")
+    assert files["Cargo.toml"] =~ ~s(egui_kittest = { version = "=0.38.0")
     assert files["src/app.rs"] =~ "Harness::new_eframe"
   end
 
-  defp assert_framework_entrypoints(:slint, files) do
+  defp assert_framework_entrypoints(:slint, files, root) do
     assert files["Cargo.toml"] =~
              ~s(features = ["compat-1-2", "renderer-femtovg", "backend-winit", "std"])
 
-    assert files["Cargo.toml"] =~ ~s(slint = "=1.16.1")
-    assert files["Cargo.toml"] =~ ~s(i-slint-backend-winit = "=1.16.1")
-    assert files["Cargo.toml"] =~ ~s(slint-build = "=1.16.1")
-    assert files["Cargo.lock"] =~ ~r/name = "slint"\nversion = "1\.16\.1"/
-    assert files["Cargo.lock"] =~ ~r/name = "slint-build"\nversion = "1\.16\.1"/
+    assert files["Cargo.toml"] =~ ~s(slint = "=1.19.1")
+    assert files["Cargo.toml"] =~ ~s(i-slint-backend-winit = "=1.19.1")
+    assert files["Cargo.toml"] =~ ~s(slint-build = "=1.19.1")
+    assert root["Cargo.lock"] =~ ~r/name = "slint"\nversion = "1\.19\.1"/
+    assert root["Cargo.lock"] =~ ~r/name = "slint-build"\nversion = "1\.19\.1"/
     assert files["build.rs"] =~ ~S|slint_build::compile("ui/app-window.slint")|
     assert files["src/lib.rs"] =~ "slint::include_modules!();"
     assert files["src/lib.rs"] =~ "AppWindow::new()"
@@ -306,18 +363,18 @@ defmodule Rekindle.PluginTest do
     assert files["src/bin/desktop.rs"] =~ "::run()"
     assert files["ui/app-window.slint"] =~ "Counter: \\{root.counter}"
     assert files["ui/app-window.slint"] =~ ~s(text: "Increase value";)
-    assert files["Cargo.toml"] =~ ~s(i-slint-backend-testing = "=1.16.1")
+    assert files["Cargo.toml"] =~ ~s(i-slint-backend-testing = "=1.19.1")
     assert files["src/lib.rs"] =~ "i_slint_backend_testing::init_no_event_loop"
   end
 
-  defp assert_framework_entrypoints(:iced, files) do
+  defp assert_framework_entrypoints(:iced, files, _root) do
     assert files["Cargo.toml"] =~ ~s(iced = "=0.14.0")
 
     assert files["Cargo.toml"] =~
              ~s(features = ["wgpu", "webgl", "fira-sans"])
 
     assert files["src/bin/web.rs"] =~ "wasm_bindgen(start)"
-    assert files["src/bin/desktop.rs"] =~ "client::run()"
+    assert files["src/bin/desktop.rs"] =~ "app::run()"
     assert files["src/lib.rs"] =~ "iced::run(Counter::update, Counter::view)"
     assert files["src/lib.rs"] =~ ~S|button("Increment").on_press(Message::Increment)|
     assert files["src/lib.rs"] =~ ~S|button("Decrement").on_press(Message::Decrement)|
@@ -422,7 +479,7 @@ defmodule Rekindle.PluginTest do
     assert Enum.any?(packages, &(&1["name"] == "slint"))
     assert Enum.any?(packages, &(&1["name"] == "slint-build"))
 
-    assert Enum.all?(packages, &(&1["version"] == "1.16.1")),
+    assert Enum.all?(packages, &(&1["version"] == "1.19.1")),
            "generated Slint client resolved unexpected versions: #{inspect(packages)}"
   end
 

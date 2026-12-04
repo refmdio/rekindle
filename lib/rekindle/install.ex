@@ -28,24 +28,49 @@ if Code.ensure_loaded?(Igniter) do
     @spec run(Igniter.t(), keyword()) :: Igniter.t()
     def run(igniter, options) do
       app = Application.app_name(igniter)
-      cargo_exists? = Igniter.exists?(igniter, "client/Cargo.toml")
-
-      igniter =
-        if cargo_exists?,
-          do: Igniter.include_existing_file(igniter, "client/Cargo.toml"),
-          else: igniter
 
       with {:ok, requested} <- requested_selection(options),
            {:ok, existing} <- existing_selection(igniter, app),
-           {:ok, selection, mode} <-
-             select(requested, existing, cargo_exists?),
-           {:ok, mode} <- validate_generated_paths(igniter, selection, mode),
+           {:ok, client_path} <- select_client_path(requested, existing),
+           manifest = Path.join(client_path, "Cargo.toml"),
+           cargo_exists? = Igniter.exists?(igniter, manifest),
+           igniter = include_if(igniter, manifest, cargo_exists?),
+           {:ok, selection, mode} <- select(requested, existing, cargo_exists?, manifest),
+           selection = Map.put(selection, :client_path, client_path),
+           {:ok, files} <- generated_files(selection, mode),
+           :ok <- validate_generated_paths(igniter, files),
            {:ok, igniter} <- validate_test_path(igniter, app),
            {igniter, endpoint} <- select_phoenix_endpoint(igniter, selection),
            {:ok, igniter, phoenix} <- prepare_phoenix(igniter, app, endpoint, selection) do
-        install(igniter, app, endpoint, selection, mode, phoenix)
+        install(igniter, app, endpoint, selection, files, phoenix)
       else
         {:error, message} -> Igniter.add_issue(igniter, message)
+      end
+    end
+
+    defp include_if(igniter, path, true), do: Igniter.include_existing_file(igniter, path)
+    defp include_if(igniter, _path, false), do: igniter
+
+    defp select_client_path(requested, existing) do
+      existing_path =
+        existing && Keyword.get(existing.config, :client_path, Config.default_client_path())
+
+      case {requested.client_path, existing_path} do
+        {nil, nil} ->
+          {:ok, Config.default_client_path()}
+
+        {nil, path} ->
+          {:ok, path}
+
+        {path, nil} ->
+          {:ok, path}
+
+        {path, path} ->
+          {:ok, path}
+
+        {requested_path, path} ->
+          {:error,
+           "requested client path #{inspect(requested_path)} conflicts with existing Rekindle configuration #{inspect(path)}"}
       end
     end
 
@@ -74,8 +99,18 @@ if Code.ensure_loaded?(Igniter) do
 
     defp requested_selection(options) do
       with {:ok, plugin} <- requested_plugin(options[:plugin]),
-           {:ok, targets} <- requested_targets(options[:targets]) do
-        {:ok, %{plugin: plugin, targets: targets}}
+           {:ok, targets} <- requested_targets(options[:targets]),
+           {:ok, client_path} <- requested_client_path(options[:client_path]) do
+        {:ok, %{plugin: plugin, targets: targets, client_path: client_path}}
+      end
+    end
+
+    defp requested_client_path(nil), do: {:ok, nil}
+
+    defp requested_client_path(value) do
+      case Config.client_path(client_path: value) do
+        {:ok, path} -> {:ok, path}
+        {:error, error} -> {:error, "invalid --client-path: " <> Exception.message(error)}
       end
     end
 
@@ -178,7 +213,7 @@ if Code.ensure_loaded?(Igniter) do
       end
     end
 
-    defp select(requested, nil, false) do
+    defp select(requested, nil, false, _manifest) do
       {:ok,
        %{
          plugin: requested.plugin || Rekindle.Plugin.GPUI,
@@ -186,18 +221,18 @@ if Code.ensure_loaded?(Igniter) do
        }, :generate}
     end
 
-    defp select(_requested, nil, true),
-      do: {:error, "client/Cargo.toml already exists; Rekindle will not overwrite it"}
+    defp select(_requested, nil, true, manifest),
+      do: {:error, "#{manifest} already exists; Rekindle will not overwrite it"}
 
-    defp select(requested, existing, true) do
+    defp select(requested, existing, true, _manifest) do
       with :ok <- same_or_omitted(:plugin, requested.plugin, existing.plugin),
            :ok <- same_or_omitted(:targets, requested.targets, existing.targets) do
         {:ok, existing, :existing}
       end
     end
 
-    defp select(_requested, _existing, false) do
-      {:error, "Rekindle is configured but client/Cargo.toml is missing"}
+    defp select(_requested, _existing, false, manifest) do
+      {:error, "Rekindle is configured but #{manifest} is missing"}
     end
 
     defp same_or_omitted(_name, nil, _existing), do: :ok
@@ -208,21 +243,28 @@ if Code.ensure_loaded?(Igniter) do
        "requested #{name} #{inspect(requested)} conflicts with existing Rekindle configuration #{inspect(existing)}"}
     end
 
-    defp validate_generated_paths(igniter, selection, :generate) do
-      generated_paths =
-        selection.plugin
-        |> Client.render(selection.targets)
-        |> Map.keys()
+    defp generated_files(_selection, :existing), do: {:ok, %{}}
 
-      generated_paths
-      |> Enum.find(&Igniter.exists?(igniter, Path.join("client", &1)))
-      |> case do
-        nil -> {:ok, :generate}
-        path -> {:error, "client/#{path} already exists; Rekindle will not overwrite it"}
+    defp generated_files(selection, :generate) do
+      with {:ok, files} <-
+             Client.render(selection.plugin, selection.targets, selection.client_path) do
+        {:ok, Map.put(files, :assets, Client.assets(selection.plugin, selection.client_path))}
       end
     end
 
-    defp validate_generated_paths(_igniter, _selection, :existing), do: {:ok, :existing}
+    defp validate_generated_paths(igniter, files) do
+      {assets, files} = Map.pop(files, :assets, %{})
+
+      files
+      |> Map.keys()
+      |> Kernel.++(Map.keys(assets))
+      |> Enum.sort()
+      |> Enum.find(&Igniter.exists?(igniter, &1))
+      |> case do
+        nil -> :ok
+        path -> {:error, "#{path} already exists; Rekindle will not overwrite it"}
+      end
+    end
 
     defp validate_test_path(igniter, app) do
       path = "test/rekindle_client_test.exs"
@@ -287,9 +329,9 @@ if Code.ensure_loaded?(Igniter) do
       found?
     end
 
-    defp install(igniter, app, endpoint, selection, mode, phoenix) do
+    defp install(igniter, app, endpoint, selection, files, phoenix) do
       igniter
-      |> maybe_generate_client(selection, mode)
+      |> generate_files(selection, files)
       |> install_test(app)
       |> configure(app, selection)
       |> update_setup_aliases(phoenix)
@@ -366,27 +408,37 @@ if Code.ensure_loaded?(Igniter) do
       |> TaskAliases.add_alias(:precommit, ["test", "rekindle.check"], if_exists: :append)
     end
 
-    defp maybe_generate_client(igniter, _selection, :existing), do: igniter
+    defp generate_files(igniter, _selection, files) when map_size(files) == 0, do: igniter
 
-    defp maybe_generate_client(igniter, selection, :generate) do
-      selection.plugin
-      |> Client.render(selection.targets)
-      |> Enum.reduce(igniter, fn {relative, contents}, igniter ->
-        Igniter.create_new_file(igniter, Path.join("client", relative), contents)
+    defp generate_files(igniter, selection, files) do
+      {assets, files} = Map.pop(files, :assets, %{})
+
+      files
+      |> Enum.sort()
+      |> Enum.reduce(igniter, fn {path, contents}, igniter ->
+        Igniter.create_new_file(igniter, path, contents)
       end)
-      |> Igniter.mkdir("client/public")
+      |> Igniter.mkdir(Path.join(selection.client_path, "public"))
+      |> copy_assets(assets)
     end
+
+    defp copy_assets(igniter, assets) when map_size(assets) == 0, do: igniter
+    defp copy_assets(igniter, _assets), do: Igniter.add_task(igniter, "rekindle.assets")
 
     defp configure(igniter, app, selection) when not is_map_key(selection, :config) do
       targets = Enum.map(selection.targets, &{&1, []})
+
+      client_path =
+        if selection.client_path == Config.default_client_path(),
+          do: [],
+          else: [client_path: selection.client_path]
 
       ProjectConfig.configure_new(
         igniter,
         "config.exs",
         app,
         [Rekindle],
-        plugin: selection.plugin,
-        targets: targets
+        [plugin: selection.plugin] ++ client_path ++ [targets: targets]
       )
     end
 
@@ -409,7 +461,7 @@ if Code.ensure_loaded?(Igniter) do
 
     defp update_ignores(igniter, selection) do
       entries =
-        ["/.rekindle/", "/client/target/"] ++
+        ["/.rekindle/", "/target/"] ++
           if(:web in selection.targets,
             do: ["/priv/static/rekindle/"],
             else: []

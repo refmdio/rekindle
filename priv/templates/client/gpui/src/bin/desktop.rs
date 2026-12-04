@@ -1,3 +1,5 @@
 fn main() {
-    gpui_platform::application().run(client::open);
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(app::open);
 }

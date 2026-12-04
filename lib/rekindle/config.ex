@@ -6,18 +6,20 @@ defmodule Rekindle.Config do
   alias Rekindle.Plugin
 
   @target_names [:web, :desktop]
-  @config_keys [:plugin, :targets, :public_dir]
+  @config_keys [:plugin, :targets, :public_dir, :client_path]
   @target_keys [:package, :binary, :features, :profiles, :workers]
   @worker_keys [:package, :binary, :features]
   @profile_names [:dev, :release]
   @application_config_key :"Elixir.Rekindle"
+  @default_client_path "crates/app"
 
-  @enforce_keys [:otp_app, :root, :client_root, :plugin, :targets, :public_dir]
-  defstruct [:otp_app, :root, :client_root, :plugin, :targets, :public_dir]
+  @enforce_keys [:otp_app, :root, :client_path, :client_root, :plugin, :targets, :public_dir]
+  defstruct [:otp_app, :root, :client_path, :client_root, :plugin, :targets, :public_dir]
 
   @type t :: %__MODULE__{
           otp_app: atom(),
           root: Path.t(),
+          client_path: Path.t(),
           client_root: Path.t(),
           plugin: Plugin.configured(),
           targets: %{optional(:web | :desktop) => Target.t()},
@@ -34,13 +36,18 @@ defmodule Rekindle.Config do
        %__MODULE__{
          otp_app: otp_app,
          root: root,
-         client_root: Path.join(root, "client"),
+         client_path: parsed.client_path,
+         client_root: Path.join(root, parsed.client_path),
          plugin: parsed.plugin,
          targets: parsed.targets,
          public_dir: Path.expand(parsed.public_dir, root)
        }}
     end
   end
+
+  @doc "Returns the client path used when `:client_path` is not configured."
+  @spec default_client_path() :: Path.t()
+  def default_client_path, do: @default_client_path
 
   @doc false
   @spec validate(keyword()) :: :ok | {:error, Error.t()}
@@ -56,9 +63,31 @@ defmodule Rekindle.Config do
          :ok <- unique_keys(config, "Rekindle configuration"),
          :ok <- known_keys(config, @config_keys, "Rekindle configuration"),
          {:ok, plugin} <- plugin(config),
-         {:ok, targets} <- targets(config),
+         {:ok, client_path} <- client_path(config),
+         {:ok, targets} <- targets(config, client_path),
          {:ok, public_dir} <- public_dir(config) do
-      {:ok, %{plugin: plugin, targets: targets, public_dir: public_dir}}
+      {:ok, %{plugin: plugin, client_path: client_path, targets: targets, public_dir: public_dir}}
+    end
+  end
+
+  @doc false
+  @spec client_path(keyword()) :: {:ok, Path.t()} | {:error, Error.t()}
+  def client_path(config) do
+    value = Keyword.get(config, :client_path, @default_client_path)
+
+    with true <- is_binary(value) and value != "",
+         false <- String.contains?(value, "\\"),
+         :relative <- Path.type(value),
+         segments = String.split(value, "/"),
+         false <- Enum.any?(segments, &(&1 in ["", ".", ".."])),
+         true <- Regex.match?(~r/\A[A-Za-z][A-Za-z0-9_-]*\z/, List.last(segments)) do
+      {:ok, value}
+    else
+      _invalid ->
+        error(
+          :invalid_client_path,
+          "expected :client_path to be a relative path such as \"crates/app\", without empty, \".\" or \"..\" segments, whose last segment is a valid Cargo package name; got: #{inspect(value)}"
+        )
     end
   end
 
@@ -112,7 +141,7 @@ defmodule Rekindle.Config do
     end
   end
 
-  defp targets(config) do
+  defp targets(config, client_path) do
     case Keyword.fetch(config, :targets) do
       {:ok, []} ->
         error(:missing_targets, "Rekindle configuration must enable :web, :desktop, or both")
@@ -122,7 +151,7 @@ defmodule Rekindle.Config do
              :ok <- unique_keys(value, ":targets"),
              :ok <- known_keys(value, @target_names, ":targets") do
           Enum.reduce_while(value, {:ok, %{}}, fn {name, target_config}, {:ok, targets} ->
-            case target(name, target_config) do
+            case target(name, target_config, client_path) do
               {:ok, target} -> {:cont, {:ok, Map.put(targets, name, target)}}
               {:error, error} -> {:halt, {:error, error}}
             end
@@ -134,7 +163,7 @@ defmodule Rekindle.Config do
     end
   end
 
-  defp target(name, config) do
+  defp target(name, config, client_path) do
     with :ok <- keyword(config, "#{name} target"),
          :ok <- unique_keys(config, "#{name} target"),
          :ok <- known_keys(config, @target_keys, "#{name} target"),
@@ -146,7 +175,7 @@ defmodule Rekindle.Config do
       {:ok,
        %Target{
          name: name,
-         entry: Path.join(["client", "src", "bin", "#{name}.rs"]),
+         entry: Path.join([client_path, "src", "bin", "#{name}.rs"]),
          package: package,
          binary: binary,
          features: features,

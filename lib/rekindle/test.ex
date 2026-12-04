@@ -82,7 +82,7 @@ defmodule Rekindle.Test do
       ]
 
       case Process.run(executable, arguments,
-             cd: project.client_root,
+             cd: project.root,
              timeout: Keyword.get(options, :timeout, :infinity),
              output_limit: Keyword.get(options, :output_limit, 8_000_000),
              env: Keyword.fetch!(options, :env)
@@ -106,7 +106,7 @@ defmodule Rekindle.Test do
 
   defp cargo_options(project, options) do
     options
-    |> Keyword.put(:cd, project.client_root)
+    |> Keyword.put(:cd, project.root)
     |> then(fn options ->
       Keyword.put(options, :env, Toolchain.cargo_environment(options))
     end)

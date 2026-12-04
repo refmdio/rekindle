@@ -60,10 +60,11 @@ defmodule Rekindle.Plugin.Cargo do
 
   def valid?(_cargo), do: false
 
-  @spec render(t(), [Rekindle.Plugin.Spec.target()]) :: String.t()
-  def render(%__MODULE__{} = cargo, targets) do
+  @doc false
+  @spec render(t(), [Rekindle.Plugin.Spec.target()], String.t()) :: String.t()
+  def render(%__MODULE__{} = cargo, targets, package_name) do
     [
-      package(),
+      package(package_name),
       features(),
       dependency_section("dependencies", cargo.dependencies),
       dependency_section("dev-dependencies", cargo.dev_dependencies),
@@ -71,21 +72,40 @@ defmodule Rekindle.Plugin.Cargo do
         dependency_section("target.'#{target}'.dependencies", dependencies)
       end),
       dependency_section("build-dependencies", cargo.build_dependencies),
-      bins(targets),
+      bins(targets)
+    ]
+    |> join_sections()
+  end
+
+  @doc false
+  @spec render_workspace(t(), String.t()) :: String.t()
+  def render_workspace(%__MODULE__{} = cargo, client_path) do
+    [
+      """
+      [workspace]
+      resolver = "3"
+      members = [#{quote_string(client_path)}]
+      """
+      |> String.trim_trailing(),
       profiles(cargo.profiles)
     ]
+    |> join_sections()
+  end
+
+  defp join_sections(sections) do
+    sections
     |> List.flatten()
     |> Enum.reject(&(&1 in [nil, ""]))
-    |> Enum.intersperse("\n")
+    |> Enum.intersperse("\n\n")
     |> IO.iodata_to_binary()
     |> String.trim_trailing()
     |> Kernel.<>("\n")
   end
 
-  defp package do
+  defp package(name) do
     """
     [package]
-    name = "client"
+    name = #{quote_string(name)}
     version = "0.1.0"
     edition = "2024"
     publish = false

@@ -15,8 +15,8 @@ defmodule Rekindle.Plugin.Egui do
       name: name(),
       dependency: "eframe",
       source: {:rekindle, "templates/client/egui"},
+      lockfile: "Cargo.lock",
       files: %{
-        "Cargo.lock" => "Cargo.lock",
         "src/lib.rs" => "src/lib.rs",
         "src/app.rs" => "src/app.rs"
       },
@@ -29,14 +29,14 @@ defmodule Rekindle.Plugin.Egui do
           %Dependency{name: "serde", version: "1", features: ["derive"]}
         ],
         dev_dependencies: [
-          %Dependency{name: "egui_kittest", version: "=0.35.0", features: ["eframe"]}
+          %Dependency{name: "egui_kittest", version: "=0.38.0", features: ["eframe"]}
         ],
         target_dependencies: [
           {"cfg(not(target_arch = \"wasm32\"))",
            [
              %Dependency{
                name: "eframe",
-               version: "0.35",
+               version: "0.38",
                default_features: false,
                features: ["default_fonts", "glow", "persistence", "wayland", "x11"]
              },
@@ -46,7 +46,7 @@ defmodule Rekindle.Plugin.Egui do
            [
              %Dependency{
                name: "eframe",
-               version: "0.35",
+               version: "0.38",
                default_features: false,
                features: ["default_fonts", "glow", "persistence"]
              },
@@ -64,7 +64,7 @@ defmodule Rekindle.Plugin.Egui do
            ]}
         ]
       },
-      toolchain: "stable",
+      toolchain: "1.100.0",
       web: %Spec.Web{
         graphics: :webgl2,
         host: ~s(<canvas id="the_canvas_id"></canvas>),

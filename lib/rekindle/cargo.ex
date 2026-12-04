@@ -177,7 +177,7 @@ defmodule Rekindle.Cargo do
   end
 
   defp execute_worker(project, target, profile, package, binary, features, options) do
-    options = Keyword.put(options, :cd, project.client_root)
+    options = Keyword.put(options, :cd, project.root)
     executable = Rekindle.Toolchain.cargo_path(options)
 
     base_arguments = [
@@ -194,7 +194,7 @@ defmodule Rekindle.Cargo do
     ]
 
     process_options = [
-      cd: project.client_root,
+      cd: project.root,
       timeout: Keyword.get(options, :timeout, :infinity),
       output_limit: Keyword.get(options, :output_limit, 8_000_000),
       env: Rekindle.Toolchain.cargo_environment(options)
@@ -224,7 +224,7 @@ defmodule Rekindle.Cargo do
   end
 
   defp execute(project, target, profile, package, binary, options) do
-    options = Keyword.put(options, :cd, project.client_root)
+    options = Keyword.put(options, :cd, project.root)
     executable = Rekindle.Toolchain.cargo_path(options)
 
     base_arguments = [
@@ -241,7 +241,7 @@ defmodule Rekindle.Cargo do
     ]
 
     process_options = [
-      cd: project.client_root,
+      cd: project.root,
       timeout: Keyword.get(options, :timeout, :infinity),
       output_limit: Keyword.get(options, :output_limit, 8_000_000),
       env: Rekindle.Toolchain.cargo_environment(options)

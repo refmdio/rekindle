@@ -1,104 +1,45 @@
-use gpui::{
-    App, Bounds, Context, Render, SharedString, Window, WindowBounds, WindowOptions, div,
-    prelude::*, px, rgb, size,
+use gpui_kit::component::{
+    button::{Button, ButtonVariants},
+    label::Label,
 };
+use gpui_kit::*;
 
 pub struct HelloWorld {
-    text: SharedString,
+    clicks: usize,
 }
 
 impl Render for HelloWorld {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
-            .gap_3()
-            .bg(rgb(0x505050))
-            .size(px(500.0))
-            .justify_center()
+            .size_full()
             .items_center()
-            .shadow_lg()
-            .border_1()
-            .border_color(rgb(0x0000ff))
-            .text_xl()
-            .text_color(rgb(0xffffff))
-            .child(format!("Hello, {}!", self.text))
+            .justify_center()
+            .gap_2()
+            .child(Label::new(format!(
+                "Hello, World! Clicked {} times.",
+                self.clicks
+            )))
             .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(gpui::red())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(gpui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(gpui::green())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(gpui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(gpui::blue())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(gpui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(gpui::yellow())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(gpui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(gpui::black())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(gpui::white()),
-                    )
-                    .child(
-                        div()
-                            .size_8()
-                            .bg(gpui::white())
-                            .border_1()
-                            .border_dashed()
-                            .rounded_md()
-                            .border_color(gpui::black()),
-                    ),
+                Button::new("hello")
+                    .primary()
+                    .label("Click me")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.clicks += 1;
+                        cx.notify();
+                    })),
             )
     }
 }
 
+/// Initializes GPUI Kit and opens the application window.
 pub fn open(cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(500.0), px(500.0)), cx);
+    init(cx);
 
-    cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            ..Default::default()
-        },
-        |_, cx| {
-            cx.new(|_| HelloWorld {
-                text: "World".into(),
-            })
-        },
-    )
+    open_window(WindowOptions::default(), cx, |_, cx| {
+        cx.new(|_| HelloWorld { clicks: 0 })
+    })
     .expect("failed to open the application window");
 
     cx.activate(true);
@@ -106,9 +47,9 @@ pub fn open(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui_kit::TestAppContext;
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn opens_the_application_window(cx: &mut TestAppContext) {
         cx.update(super::open);
     }

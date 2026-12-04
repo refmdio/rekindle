@@ -5,6 +5,14 @@ defmodule Rekindle.Plugin.Spec do
   The spec describes client generation and browser hosting. Rekindle retains
   ownership of Cargo execution, development processes, and artifact
   publication.
+
+  `files` and `entries` map destinations relative to the client package to
+  sources below `source`. `lockfile` names a `Cargo.lock` below `source` that
+  was generated for a client package named `"app"`. Rekindle installs it at the
+  workspace root and renames that package to match the client directory.
+  `assets` maps binary files, such as fonts, in the same way as `files`. They
+  are copied byte for byte by `mix rekindle.assets`, which the installer runs
+  after writing the text files.
   """
 
   alias Rekindle.Plugin.Cargo
@@ -35,7 +43,18 @@ defmodule Rekindle.Plugin.Spec do
     :toolchain,
     :web
   ]
-  defstruct [:name, :dependency, :source, :files, :entries, :cargo, :toolchain, :web]
+  defstruct [
+    :name,
+    :dependency,
+    :source,
+    :files,
+    :entries,
+    :cargo,
+    :toolchain,
+    :web,
+    :lockfile,
+    assets: %{}
+  ]
 
   @type t :: %__MODULE__{
           name: String.t(),
@@ -45,6 +64,8 @@ defmodule Rekindle.Plugin.Spec do
           entries: %{required(target()) => String.t()},
           cargo: Cargo.t(),
           toolchain: String.t(),
-          web: Web.t()
+          web: Web.t(),
+          lockfile: String.t() | nil,
+          assets: file_map()
         }
 end

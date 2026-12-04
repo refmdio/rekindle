@@ -24,9 +24,14 @@ defmodule Rekindle.InstallTest do
     assert content(installed, "config/config.exs") =~ "plugin: Rekindle.Plugin.GPUI"
     assert content(installed, "config/config.exs") =~ "web: []"
     assert content(installed, "config/config.exs") =~ "desktop: []"
-    assert content(installed, "client/Cargo.toml") =~ "gpui"
-    assert content(installed, "client/src/bin/web.rs") != ""
-    assert content(installed, "client/src/bin/desktop.rs") != ""
+    assert content(installed, "crates/app/Cargo.toml") =~ "gpui-kit"
+    assert content(installed, "crates/app/src/bin/web.rs") != ""
+    assert content(installed, "crates/app/src/bin/desktop.rs") != ""
+    assert content(installed, "Cargo.toml") =~ ~s(members = ["crates/app"])
+    assert content(installed, "Cargo.lock") =~ ~s(name = "app")
+    assert content(installed, "rust-toolchain.toml") =~ "channel = "
+    refute content(installed, "config/config.exs") =~ "client_path"
+    assert {"rekindle.assets", []} in installed.tasks
 
     assert content(installed, "test/rekindle_client_test.exs") =~
              "Rekindle.Test.run!(:demo)"
@@ -34,7 +39,7 @@ defmodule Rekindle.InstallTest do
     assert content(installed, "test/rekindle_client_test.exs") =~
              "@tag timeout: :infinity"
 
-    assert "client/public" in installed.mkdirs
+    assert "crates/app/public" in installed.mkdirs
 
     application = content(installed, "lib/demo/application.ex")
     refute application =~ "Rekindle"
@@ -69,7 +74,7 @@ defmodule Rekindle.InstallTest do
 
     assert ignore_lines(installed) == [
              "/.rekindle/",
-             "/client/target/",
+             "/target/",
              "/priv/static/rekindle/",
              "/dist/rekindle/"
            ]
@@ -81,18 +86,18 @@ defmodule Rekindle.InstallTest do
       installed = install(project(), plugin: plugin, targets: targets)
       assert installed.issues == []
 
-      manifest = content(installed, "client/Cargo.toml")
+      manifest = content(installed, "crates/app/Cargo.toml")
       spec = plugin |> plugin_module() |> Rekindle.Plugin.spec()
       assert manifest =~ spec.dependency
-      assert content(installed, "client/Cargo.lock") =~ ~s(name = "client")
+      assert content(installed, "Cargo.lock") =~ ~s(name = "app")
 
       test_source =
-        if plugin == "egui", do: "client/src/app.rs", else: "client/src/lib.rs"
+        if plugin == "egui", do: "crates/app/src/app.rs", else: "crates/app/src/lib.rs"
 
       assert content(installed, test_source) =~ "#[cfg(test)]"
 
       for target <- ~w(web desktop) do
-        path = "client/src/bin/#{target}.rs"
+        path = "crates/app/src/bin/#{target}.rs"
 
         if target in targets do
           assert content(installed, path) != ""
@@ -130,8 +135,8 @@ defmodule Rekindle.InstallTest do
     assert content(installed, "config/config.exs") =~
              "plugin: Rekindle.InstallTest.ExternalPlugin"
 
-    assert content(installed, "client/Cargo.toml") =~ "eframe"
-    assert content(installed, "client/src/bin/web.rs") =~ "client::TemplateApp"
+    assert content(installed, "crates/app/Cargo.toml") =~ "eframe"
+    assert content(installed, "crates/app/src/bin/web.rs") =~ "app::TemplateApp"
 
     assert content(installed, "lib/demo_web/components/layouts/root.html.heex") =~
              ~s(data-rust-ui="external")
@@ -347,22 +352,59 @@ defmodule Rekindle.InstallTest do
   test "rejects an unmanaged Rust client without modifying it" do
     original =
       project(%{
-        "client/Cargo.toml" => "[package]\nname = \"existing\"\nversion = \"0.1.0\"\n",
-        "client/src/lib.rs" => "pub struct Existing;\n"
+        "crates/app/Cargo.toml" => "[package]\nname = \"existing\"\nversion = \"0.1.0\"\n",
+        "crates/app/src/lib.rs" => "pub struct Existing;\n"
       })
 
     rejected = install(original, plugin: "gpui", targets: ["web"])
-    assert rejected.issues == ["client/Cargo.toml already exists; Rekindle will not overwrite it"]
+
+    assert rejected.issues == [
+             "crates/app/Cargo.toml already exists; Rekindle will not overwrite it"
+           ]
+
     assert changed_contents(rejected) == changed_contents(original)
   end
 
   test "does not stage installation when a generated client path already exists" do
-    original = project(%{"client/src/lib.rs" => "pub struct Existing;\n"})
+    original = project(%{"crates/app/src/lib.rs" => "pub struct Existing;\n"})
     rejected = install(original)
 
     assert Enum.any?(rejected.issues, &String.contains?(&1, "will not overwrite"))
-    refute Map.has_key?(rejected.rewrite.sources, "client/Cargo.toml")
-    assert content(rejected, "client/src/lib.rs") == "pub struct Existing;\n"
+    refute Map.has_key?(rejected.rewrite.sources, "crates/app/Cargo.toml")
+    assert content(rejected, "crates/app/src/lib.rs") == "pub struct Existing;\n"
+  end
+
+  test "does not replace an existing Cargo workspace" do
+    original = project(%{"Cargo.toml" => "[workspace]\nmembers = []\n"})
+    rejected = install(original)
+
+    assert rejected.issues == ["Cargo.toml already exists; Rekindle will not overwrite it"]
+    refute Map.has_key?(rejected.rewrite.sources, "crates/app/Cargo.toml")
+  end
+
+  test "generates the client at a configured path" do
+    installed = install(project(), plugin: "iced", targets: ["desktop"], client_path: "ui/editor")
+
+    assert installed.issues == []
+    assert content(installed, "config/config.exs") =~ ~s(client_path: "ui/editor")
+    assert content(installed, "ui/editor/Cargo.toml") =~ ~s(name = "editor")
+    assert content(installed, "ui/editor/src/bin/desktop.rs") =~ "editor::run()"
+    assert content(installed, "Cargo.toml") =~ ~s(members = ["ui/editor"])
+    assert content(installed, "Cargo.lock") =~ ~s(name = "editor")
+    assert "ui/editor/public" in installed.mkdirs
+    refute {"rekindle.assets", []} in installed.tasks
+
+    assert install(installed).issues == []
+
+    conflicting = install(installed, client_path: "crates/app")
+    assert Enum.any?(conflicting.issues, &String.contains?(&1, "conflicts with existing"))
+  end
+
+  test "rejects an invalid client path" do
+    for path <- ["../outside", "/absolute", "crates/1app", "crates//app"] do
+      rejected = install(project(), client_path: path)
+      assert Enum.any?(rejected.issues, &String.contains?(&1, "invalid --client-path"))
+    end
   end
 
   test "rejects invalid selections before changing the project" do
@@ -403,7 +445,7 @@ defmodule Rekindle.InstallTest do
 
     assert installed.issues == []
     assert Enum.any?(installed.warnings, &String.contains?(&1, "No Phoenix endpoint was found"))
-    assert content(installed, "client/Cargo.toml") =~ "gpui"
+    assert content(installed, "crates/app/Cargo.toml") =~ "gpui-kit"
     assert content(installed, "config/config.exs") =~ "plugin: Rekindle.Plugin.GPUI"
 
     mix = content(installed, "mix.exs")
@@ -428,7 +470,7 @@ defmodule Rekindle.InstallTest do
 
     assert installed.issues == []
     assert content(installed, "config/config.exs") =~ "plugin: Rekindle.Plugin.Egui"
-    assert content(installed, "client/Cargo.toml") =~ "eframe"
+    assert content(installed, "crates/app/Cargo.toml") =~ "eframe"
   end
 
   test "rejects invalid existing Rekindle configuration" do
@@ -466,16 +508,16 @@ defmodule Rekindle.InstallTest do
              # Editor
              /.lexical/
              /.rekindle/
-             /client/target/
+             /target/
              /priv/static/rekindle/
              """
 
     assert content(install(installed), ".gitignore") == content(installed, ".gitignore")
 
     without_cargo_target =
-      update_content(installed, ".gitignore", &String.replace(&1, "/client/target/\n", ""))
+      update_content(installed, ".gitignore", &String.replace(&1, "/target/\n", ""))
 
-    assert "/client/target/" in ignore_lines(install(without_cargo_target))
+    assert "/target/" in ignore_lines(install(without_cargo_target))
   end
 
   test "desktop-only installation does not add browser hooks" do
@@ -578,7 +620,10 @@ defmodule Rekindle.InstallTest do
   end
 
   defp content(igniter, path) do
-    igniter.rewrite.sources[path]
+    igniter = Igniter.include_existing_file(igniter, path)
+
+    igniter.rewrite
+    |> Rewrite.source!(path)
     |> Rewrite.Source.get(:content)
   end
 

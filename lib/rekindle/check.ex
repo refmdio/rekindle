@@ -39,7 +39,7 @@ defmodule Rekindle.Check do
         {:ok, target} ->
           with {:ok, package, binary} <- Cargo.resolve(metadata, project, target),
                {:ok, rust_target} <-
-                 Toolchain.target(name, Keyword.put(options, :cd, project.client_root)) do
+                 Toolchain.target(name, Keyword.put(options, :cd, project.root)) do
             common = [
               "--manifest-path",
               manifest,
@@ -78,7 +78,7 @@ defmodule Rekindle.Check do
   end
 
   defp execute(project, steps, options) do
-    cargo_options = Keyword.put(options, :cd, project.client_root)
+    cargo_options = Keyword.put(options, :cd, project.root)
     executable = Toolchain.cargo_path(cargo_options)
     notify = Keyword.get(options, :notify, fn _status, _label -> :ok end)
 
@@ -86,7 +86,7 @@ defmodule Rekindle.Check do
       notify.(:start, step.label)
 
       case Process.run(executable, step.arguments,
-             cd: project.client_root,
+             cd: project.root,
              timeout: Keyword.get(options, :timeout, :infinity),
              output_limit: Keyword.get(options, :output_limit, 8_000_000),
              env: Toolchain.cargo_environment(cargo_options)

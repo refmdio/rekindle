@@ -11,7 +11,6 @@ defmodule Rekindle.Development.Core do
   @impl Supervisor
   def init(options) do
     builder = Keyword.fetch!(options, :builder)
-    file_system = Keyword.fetch!(options, :file_system)
     client_root = Keyword.fetch!(options, :client_root)
 
     children = [
@@ -21,14 +20,11 @@ defmodule Rekindle.Development.Core do
        project_root: Keyword.fetch!(options, :project_root),
        targets: Keyword.fetch!(options, :targets),
        notify: Keyword.fetch!(options, :notify)},
-      %{
-        id: Rekindle.Development.FileSystem,
-        start: {FileSystem, :start_link, [[dirs: [client_root], name: file_system]]}
-      },
       {Rekindle.Development.Watcher,
-       source: file_system,
        builder: builder,
        root: client_root,
+       project: Keyword.get(options, :project),
+       directories: Keyword.get(options, :watch_directories, [client_root]),
        target_directory: Keyword.fetch!(options, :target_directory)}
     ]
 

@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Generate a Cargo workspace at the project root, with the client package in
+  `crates/app` instead of `client/`. `Cargo.lock`, `rust-toolchain.toml`, and
+  build profiles move to the workspace root, and Cargo runs from the project
+  root. The ignored build directory is `/target/`.
+- Name the client package after its directory (`app` by default) instead of
+  `client`. Target entries call the client library under that name.
+- Base the GPUI plugin on GPUI Kit with its GPUI Fast backend instead of a Zed
+  Git revision. The browser target uses WebGPU when available and WebGL2
+  otherwise, and both targets build with a stable Rust release.
+- Pin every built-in template to Rust 1.100.0 instead of the `stable` channel.
+- Plugin specs declare their lockfile in `lockfile` instead of `files`.
+
+### Added
+
+- `:client_path` configuration and `--client-path` installer option to place
+  the client package elsewhere in the workspace.
+- Watch every workspace member package during development, so changes to
+  crates shared with the client trigger rebuilds. Changes to the root
+  manifests rebuild and update the watched packages without a restart.
+- Plugin specs can declare binary `assets`, copied byte for byte by the new
+  `mix rekindle.assets` task. The GPUI template bundles IBM Plex Sans for the
+  browser, which has no font database.
+
+### Changed
+
+- Update egui and eframe to 0.38, Slint to 1.19.1, and wasm-bindgen to
+  0.2.130.
+- Remove eframe's theme preference buttons and debug build warning from the
+  egui template: their symbols are no longer covered by egui's default fonts.
+- Label the egui template's text input for assistive technology, as egui's
+  test harness now requires.
+- Separate generated Cargo manifest sections with blank lines.
+- Support MuonTrap 2 by acknowledging captured command output, which MuonTrap 2
+  waits for before a command exits.
+- Require Igniter 0.9 or later.
+
 ## 0.1.14 - 2026-08-27
 
 - Start auxiliary WebAssembly workers through a generated module entry that

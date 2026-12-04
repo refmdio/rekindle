@@ -4,8 +4,8 @@ defmodule Rekindle.Cargo.Metadata do
   alias Rekindle.Cargo.Error
   alias Rekindle.Toolchain.Process
 
-  @enforce_keys [:packages, :workspace_members, :target_directory]
-  defstruct [:packages, :workspace_members, :target_directory]
+  @enforce_keys [:packages, :workspace_members, :workspace_root, :target_directory]
+  defstruct [:packages, :workspace_members, :workspace_root, :target_directory]
 
   @type package :: %{
           id: String.t(),
@@ -18,14 +18,34 @@ defmodule Rekindle.Cargo.Metadata do
   @type t :: %__MODULE__{
           packages: [package()],
           workspace_members: MapSet.t(String.t()),
+          workspace_root: Path.t(),
           target_directory: Path.t()
         }
+
+  @doc """
+  Returns the directories of the workspace member packages, without
+  directories nested inside another returned directory.
+  """
+  @spec member_directories(t()) :: [Path.t()]
+  def member_directories(%__MODULE__{} = metadata) do
+    metadata.packages
+    |> Enum.filter(&MapSet.member?(metadata.workspace_members, &1.id))
+    |> Enum.map(&(&1.manifest_path |> Path.dirname() |> Path.expand()))
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.reduce([], fn directory, kept ->
+      if Enum.any?(kept, &(directory == &1 or String.starts_with?(directory, &1 <> "/"))),
+        do: kept,
+        else: [directory | kept]
+    end)
+    |> Enum.reverse()
+  end
 
   @spec load(Rekindle.Config.t(), keyword()) :: {:ok, t()} | {:error, Error.t()}
   def load(project, options \\ []) do
     executable =
       options
-      |> Keyword.put(:cd, project.client_root)
+      |> Keyword.put(:cd, project.root)
       |> Rekindle.Toolchain.cargo_path()
 
     arguments =
@@ -72,12 +92,15 @@ defmodule Rekindle.Cargo.Metadata do
          {:ok, packages} <- packages(value["packages"]),
          workspace_members when is_list(workspace_members) <- value["workspace_members"],
          true <- Enum.all?(workspace_members, &non_empty_string?/1),
+         workspace_root when is_binary(workspace_root) and workspace_root != "" <-
+           value["workspace_root"],
          target_directory when is_binary(target_directory) and target_directory != "" <-
            value["target_directory"] do
       {:ok,
        %__MODULE__{
          packages: packages,
          workspace_members: MapSet.new(workspace_members),
+         workspace_root: workspace_root,
          target_directory: target_directory
        }}
     else
@@ -157,7 +180,7 @@ defmodule Rekindle.Cargo.Metadata do
 
   defp process_options(project, options) do
     [
-      cd: project.client_root,
+      cd: project.root,
       timeout: Keyword.get(options, :timeout, :infinity),
       output_limit: Keyword.get(options, :output_limit, 8_000_000),
       env: Keyword.get(options, :env, [])

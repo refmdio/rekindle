@@ -39,13 +39,15 @@ The installer adds Rekindle as an application dependency, creates the Rust
 client, configures the Phoenix development runtime, and adds Web builds to the
 standard `assets.build` and `assets.deploy` aliases.
 
-## Existing client directory
+## Existing Cargo files
 
-Rekindle does not overwrite an existing `client/Cargo.toml`. Move or rename an
-unmanaged `client/` directory before installation.
+Rekindle does not overwrite existing files. Installation stops if the project
+already has a root `Cargo.toml`, `Cargo.lock`, or `rust-toolchain.toml`, or any
+file in the client package. Move those files, or choose another client
+location with `--client-path`, before installation.
 
 ## Next steps
 
-Read [How Rekindle Works](how-rekindle-works.md) for the generated client
+Read [How Rekindle Works](how-rekindle-works.md) for the generated workspace
 layout, then continue with [Configuration](../features/configuration.md) or
 [Development](../features/development.md).

@@ -17,6 +17,36 @@ defmodule Rekindle.ConfigTest do
     :ok
   end
 
+  test "places the client at a configured path" do
+    root = tmp_dir()
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.Egui,
+      client_path: "apps/editor",
+      targets: [desktop: []]
+    )
+
+    assert {:ok, project} = Config.load(:rekindle_config_test, project_root: root)
+    assert project.client_path == "apps/editor"
+    assert project.client_root == Path.join(root, "apps/editor")
+    assert project.targets.desktop.entry == "apps/editor/src/bin/desktop.rs"
+  end
+
+  test "rejects client paths outside the project or without a package name" do
+    for path <- [
+          "",
+          "/absolute",
+          "../outside",
+          "crates/./app",
+          "crates//app",
+          "crates/1app",
+          :app
+        ] do
+      assert {:error, %Config.Error{kind: :invalid_client_path}} =
+               Config.client_path(client_path: path)
+    end
+  end
+
   test "loads fixed project paths and configured targets" do
     root = tmp_dir()
 
@@ -33,13 +63,13 @@ defmodule Rekindle.ConfigTest do
     )
 
     assert {:ok, project} = Config.load(:rekindle_config_test, project_root: root)
-    assert project.client_root == Path.join(root, "client")
+    assert project.client_root == Path.join(root, "crates/app")
     assert project.public_dir == Path.join(root, "priv/static")
     assert project.plugin == Rekindle.Plugin.Egui
 
     assert %Config.Target{
              name: :web,
-             entry: "client/src/bin/web.rs",
+             entry: "crates/app/src/bin/web.rs",
              package: "sample_ui",
              binary: "browser",
              features: ["web"],

@@ -11,13 +11,15 @@ defmodule Rekindle.CargoTest do
       )
 
     File.mkdir_p!(root)
-    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "client"))
+    File.mkdir_p!(Path.dirname(Path.join(root, "crates/app")))
+    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "crates/app"))
     on_exit(fn -> File.rm_rf!(root) end)
 
     project = %Config{
       otp_app: :fixture,
       root: root,
-      client_root: Path.join(root, "client"),
+      client_path: "crates/app",
+      client_root: Path.join(root, "crates/app"),
       plugin: Rekindle.Plugin.GPUI,
       targets: %{},
       public_dir: Path.join(root, "priv/static")
@@ -73,6 +75,7 @@ defmodule Rekindle.CargoTest do
 
   test "builds a binary from a nested workspace package", %{project: project} do
     File.rm_rf!(project.client_root)
+    File.mkdir_p!(Path.dirname(project.client_root))
     File.cp_r!("test/fixtures/cargo_workspace", project.client_root)
     target = %{target(:desktop) | package: "fixture_ui", features: ["desktop"]}
 
@@ -105,6 +108,33 @@ defmodule Rekindle.CargoTest do
     assert Enum.any?(diagnostics, &(&1.severity == :error and &1.source == :cargo))
   end
 
+  test "lists workspace member directories without nesting" do
+    member = fn id, path ->
+      %{
+        id: id,
+        name: id,
+        manifest_path: Path.join(path, "Cargo.toml"),
+        targets: [],
+        dependencies: []
+      }
+    end
+
+    metadata = %Cargo.Metadata{
+      packages: [
+        member.("app", "/project/crates/app"),
+        member.("protocol", "/project/crates/protocol"),
+        member.("nested", "/project/crates/protocol/fuzz"),
+        member.("dependency", "/registry/dependency")
+      ],
+      workspace_members: MapSet.new(["app", "protocol", "nested"]),
+      workspace_root: "/project",
+      target_directory: "/project/target"
+    }
+
+    assert Cargo.Metadata.member_directories(metadata) ==
+             ["/project/crates/app", "/project/crates/protocol"]
+  end
+
   test "requires an unambiguous package selection", %{project: project} do
     target = %{target(:desktop) | package: "missing"}
 
@@ -134,6 +164,7 @@ defmodule Rekindle.CargoTest do
     metadata = %Cargo.Metadata{
       packages: [nested],
       workspace_members: MapSet.new([nested.id]),
+      workspace_root: project.client_root,
       target_directory: Path.join(project.client_root, "target")
     }
 
@@ -156,8 +187,8 @@ defmodule Rekindle.CargoTest do
 
     assert {:ok, result} = Cargo.build(project, configured, :dev, cargo: cargo)
     assert result.artifact == Path.join(project.root, "web.wasm")
-    assert File.read!(metadata_cwd_file) == project.client_root <> "\n"
-    assert File.read!(build_cwd_file) == project.client_root <> "\n"
+    assert File.read!(metadata_cwd_file) == project.root <> "\n"
+    assert File.read!(build_cwd_file) == project.root <> "\n"
 
     assert File.read!(arguments_file) |> String.split("\n", trim: true) == [
              "build",
@@ -203,6 +234,7 @@ defmodule Rekindle.CargoTest do
     metadata = %Cargo.Metadata{
       packages: [package, other],
       workspace_members: MapSet.new([package.id, other.id]),
+      workspace_root: project.client_root,
       target_directory: Path.join(project.client_root, "target")
     }
 
@@ -281,7 +313,7 @@ defmodule Rekindle.CargoTest do
   defp target(name) do
     %Config.Target{
       name: name,
-      entry: "client/src/bin/#{name}.rs",
+      entry: "crates/app/src/bin/#{name}.rs",
       package: nil,
       binary: nil,
       features: [],
@@ -314,10 +346,11 @@ defmodule Rekindle.CargoTest do
             "name" => package.name,
             "manifest_path" => package.manifest_path,
             "targets" => package.targets,
-            "dependencies" => [%{"name" => "gpui"}]
+            "dependencies" => [%{"name" => "gpui-kit"}]
           }
         ],
         "workspace_members" => [package.id],
+        "workspace_root" => project.client_root,
         "target_directory" => Path.join(project.client_root, "target")
       })
 
@@ -395,10 +428,11 @@ defmodule Rekindle.CargoTest do
           "name" => package.name,
           "manifest_path" => package.manifest_path,
           "targets" => package.targets,
-          "dependencies" => [%{"name" => "gpui"}]
+          "dependencies" => [%{"name" => "gpui-kit"}]
         }
       ],
       "workspace_members" => [package.id],
+      "workspace_root" => project.client_root,
       "target_directory" => Path.join(project.client_root, "target")
     }
   end
@@ -548,6 +582,19 @@ defmodule Rekindle.Cargo.ProcessTest do
   test "fails when captured output exceeds the limit" do
     assert {:error, :output_limit} =
              Process.run("/usr/bin/printf", ["1234567890"], cd: File.cwd!(), output_limit: 4)
+  end
+
+  test "returns as soon as a command that writes output exits" do
+    started = System.monotonic_time(:millisecond)
+
+    assert {:ok, %Process{status: 0, output: output}} =
+             Process.run("/bin/sh", ["-c", "head -c 70000 /dev/zero"],
+               cd: System.tmp_dir!(),
+               timeout: 5_000
+             )
+
+    assert byte_size(output) == 70_000
+    assert System.monotonic_time(:millisecond) - started < 5_000
   end
 
   test "times out a directly owned command" do
