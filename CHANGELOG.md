@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.15 - 2026-12-04
+
 ### Breaking changes
 
 - Generate a Cargo workspace at the project root, with the client package in
