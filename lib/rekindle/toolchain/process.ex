@@ -90,6 +90,8 @@ defmodule Rekindle.Toolchain.Process do
   defp collect(port, deadline, limit, chunks, size) do
     receive do
       {^port, {:data, data}} ->
+        acknowledge(port, byte_size(data))
+
         case append(chunks, size, data, limit) do
           {:ok, chunks, size} ->
             collect(port, deadline, limit, chunks, size)
@@ -121,6 +123,21 @@ defmodule Rekindle.Toolchain.Process do
 
   defp remaining(:infinity), do: :infinity
   defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
+
+  # MuonTrap's port program counts captured output against a window and, from
+  # MuonTrap 2, waits for every byte to be acknowledged before it exits. Each
+  # acknowledgment byte acknowledges its value plus one bytes.
+  defp acknowledge(_port, 0), do: :ok
+
+  defp acknowledge(port, count) do
+    full = div(count, 256)
+    partial = rem(count, 256)
+    acks = [:binary.copy(<<255>>, full) | if(partial > 0, do: [partial - 1], else: [])]
+    Port.command(port, acks)
+    :ok
+  rescue
+    ArgumentError -> :ok
+  end
 
   defp close(port) do
     Port.close(port)

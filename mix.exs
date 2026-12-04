@@ -33,14 +33,13 @@ defmodule Rekindle.MixProject do
       {:file_system, "~> 1.1"},
       {:jason, "~> 1.4"},
       {:mime, "~> 2.0"},
-      {:muontrap, "~> 1.8"},
-      {:plug, "~> 1.16"},
-      {:websock_adapter, "~> 0.6"},
-      {:igniter, "~> 0.8", optional: true},
-      {:bandit, "~> 1.12", only: :test},
-      {:phoenix, "~> 1.7", only: :test},
-      {:reach, "~> 2.8", only: [:dev, :test], runtime: false},
-      {:ex_doc, "~> 0.40.3", only: :dev, runtime: false}
+      {:muontrap, "~> 1.8 or ~> 2.0"},
+      {:plug, "~> 1.20"},
+      {:websock_adapter, "~> 0.7"},
+      {:igniter, "~> 0.9", optional: true},
+      {:bandit, "~> 1.15", only: :test},
+      {:phoenix, "~> 1.8", only: :test},
+      {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
     ]
   end
 
