@@ -38,8 +38,8 @@ Each target accepts:
 - `:features` — Cargo features enabled for the target. Defaults to the target
   name (`"web"` or `"desktop"`). Set `features: []` explicitly when the Cargo
   target does not require a feature.
-- `:package` — Cargo package name when the workspace contains more than one
-  package.
+- `:package` — Cargo package name. Defaults to the package at `:client_path`,
+  or to the only package of the workspace.
 - `:binary` — Cargo binary name when it cannot be selected from the target
   entry.
 - `:profiles` — Cargo profile names for Rekindle's `:dev` and `:release`

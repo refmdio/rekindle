@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select the package at `:client_path` when a target does not configure
+  `:package`, so workspaces with several crates build without extra
+  configuration.
+
 ## 0.1.15 - 2026-12-04
 
 ### Breaking changes

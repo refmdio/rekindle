@@ -76,17 +76,30 @@ defmodule Rekindle.Cargo do
 
   @spec resolve(Metadata.t(), Rekindle.Config.t(), Target.t()) ::
           {:ok, Metadata.package(), String.t()} | {:error, Error.t()}
-  def resolve(metadata, _project, target) do
+  def resolve(metadata, project, target) do
     workspace_packages =
       Enum.filter(metadata.packages, &MapSet.member?(metadata.workspace_members, &1.id))
 
-    with {:ok, package} <- package(workspace_packages, target.package),
+    with {:ok, package} <- package(workspace_packages, target.package, project),
          {:ok, binary} <- binary(package, target) do
       {:ok, package, binary}
     end
   end
 
-  defp package(packages, nil) do
+  # Without a configured package, select the package at the client path, or
+  # the only package of the workspace.
+  defp package(packages, nil, project) do
+    client_manifest = Path.join(Path.expand(project.client_root), "Cargo.toml")
+
+    case Enum.find(packages, &(Path.expand(&1.manifest_path) == client_manifest)) do
+      nil -> only_package(packages)
+      package -> {:ok, package}
+    end
+  end
+
+  defp package(packages, name, _project), do: package(packages, name)
+
+  defp only_package(packages) do
     case packages do
       [package] ->
         {:ok, package}
@@ -140,11 +153,11 @@ defmodule Rekindle.Cargo do
     end
   end
 
-  defp resolve_worker(metadata, _project, _target, worker) do
+  defp resolve_worker(metadata, project, _target, worker) do
     workspace_packages =
       Enum.filter(metadata.packages, &MapSet.member?(metadata.workspace_members, &1.id))
 
-    with {:ok, package} <- package(workspace_packages, worker.package),
+    with {:ok, package} <- package(workspace_packages, worker.package, project),
          {:ok, binary} <- worker_binary(package, worker) do
       {:ok, package, binary}
     end
