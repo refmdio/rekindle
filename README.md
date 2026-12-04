@@ -9,6 +9,9 @@ GPUI, egui/eframe, Slint, and Iced are supported. Each plugin can generate a
 browser target compiled to WebAssembly, a native desktop target, or both from
 a shared Rust UI crate.
 
+[Hex package](https://hex.pm/packages/rekindle) ·
+[Documentation](https://rekindle.hexdocs.pm)
+
 ## Requirements
 
 - Elixir 1.17 or later
