@@ -227,15 +227,33 @@ defmodule Rekindle.CargoTest do
              Cargo.build(project, target(:desktop), :dev, cargo: cargo)
   end
 
+  test "selects the client package among several workspace packages", %{project: project} do
+    package = cargo_package(project, "fixture_ui", "fixture_ui 0.1.0")
+    other = cargo_package(project, "protocol", "protocol 0.1.0")
+    other = %{other | manifest_path: Path.join([project.root, "crates/protocol/Cargo.toml"])}
+
+    metadata = %Cargo.Metadata{
+      packages: [other, package],
+      workspace_members: MapSet.new([package.id, other.id]),
+      workspace_root: project.root,
+      target_directory: Path.join(project.root, "target")
+    }
+
+    assert {:ok, %{name: "fixture_ui"}, "desktop"} =
+             Cargo.resolve(metadata, project, target(:desktop))
+  end
+
   test "rejects ambiguous packages and binaries", %{project: project} do
     package = cargo_package(project, "fixture_ui", "fixture_ui 0.1.0")
+    package = %{package | manifest_path: Path.join([project.root, "crates/one/Cargo.toml"])}
     other = cargo_package(project, "other_ui", "other_ui 0.1.0")
+    other = %{other | manifest_path: Path.join([project.root, "crates/two/Cargo.toml"])}
 
     metadata = %Cargo.Metadata{
       packages: [package, other],
       workspace_members: MapSet.new([package.id, other.id]),
-      workspace_root: project.client_root,
-      target_directory: Path.join(project.client_root, "target")
+      workspace_root: project.root,
+      target_directory: Path.join(project.root, "target")
     }
 
     assert {:error, %Cargo.Error{kind: :ambiguous_package}} =
