@@ -48,7 +48,7 @@ defmodule Rekindle.Plugin.Iced do
            ]}
         ]
       },
-      toolchain: "1.100.0",
+      toolchain: "1.100.1",
       web: %Spec.Web{
         graphics: :webgl2,
         host: "",

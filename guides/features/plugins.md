@@ -98,7 +98,7 @@ defmodule MyUi.RekindlePlugin do
           %Rekindle.Plugin.Cargo.Dependency{name: "my-ui", version: "1.0"}
         ]
       },
-      toolchain: "1.100.0",
+      toolchain: "1.100.1",
       web: %Rekindle.Plugin.Spec.Web{
         graphics: :webgl2,
         host: "",

@@ -13,7 +13,7 @@
 - Base the GPUI plugin on GPUI Kit with its GPUI Fast backend instead of a Zed
   Git revision. The browser target uses WebGPU when available and WebGL2
   otherwise, and both targets build with a stable Rust release.
-- Pin every built-in template to Rust 1.100.0 instead of the `stable` channel.
+- Pin every built-in template to Rust 1.100.1 instead of the `stable` channel.
 - Plugin specs declare their lockfile in `lockfile` instead of `files`.
 
 ### Added

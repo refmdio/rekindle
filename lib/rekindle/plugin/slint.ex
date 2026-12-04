@@ -59,7 +59,7 @@ defmodule Rekindle.Plugin.Slint do
           %Dependency{name: "slint-build", version: "=1.19.1"}
         ]
       },
-      toolchain: "1.100.0",
+      toolchain: "1.100.1",
       web: %Spec.Web{
         graphics: :webgl2,
         host: ~s(<canvas id="canvas"></canvas>),

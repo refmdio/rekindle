@@ -64,7 +64,7 @@ defmodule Rekindle.Plugin.Egui do
            ]}
         ]
       },
-      toolchain: "1.100.0",
+      toolchain: "1.100.1",
       web: %Spec.Web{
         graphics: :webgl2,
         host: ~s(<canvas id="the_canvas_id"></canvas>),

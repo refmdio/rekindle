@@ -60,7 +60,7 @@ defmodule Rekindle.Plugin.GPUI do
           {"release", lto: "thin"}
         ]
       },
-      toolchain: "1.100.0",
+      toolchain: "1.100.1",
       web: %Spec.Web{
         graphics: :webgl2,
         host: "",
