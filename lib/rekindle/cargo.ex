@@ -270,8 +270,9 @@ defmodule Rekindle.Cargo do
     end
   end
 
+  # The :timeout option bounds the Cargo build, not host target detection.
   defp target_arguments(arguments, target_name, options) do
-    case Rekindle.Toolchain.target(target_name, options) do
+    case Rekindle.Toolchain.target(target_name, Keyword.delete(options, :timeout)) do
       {:ok, target} ->
         {:ok, arguments ++ ["--target", target], target}
 
