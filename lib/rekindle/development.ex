@@ -81,7 +81,6 @@ defmodule Rekindle.Development do
          {:ok, metadata} <- Rekindle.Cargo.Metadata.load(project),
          :ok <- Rekindle.Development.Cleanup.startup(project, targets) do
       builder = process_name(otp_app, "Builder")
-      file_system = process_name(otp_app, "FileSystem")
       core = process_name(otp_app, "Core")
       desktop_supervisor = process_name(otp_app, "DesktopSupervisor")
       desktop = process_name(otp_app, "Desktop")
@@ -111,12 +110,13 @@ defmodule Rekindle.Development do
             {Rekindle.Development.Core,
              name: core,
              builder: builder,
-             file_system: file_system,
              otp_app: otp_app,
              project_root: project.root,
              targets: targets,
              notify: notifications,
              client_root: project.client_root,
+             project: project,
+             watch_directories: Rekindle.Cargo.Metadata.member_directories(metadata),
              target_directory: metadata.target_directory}
           ]
 

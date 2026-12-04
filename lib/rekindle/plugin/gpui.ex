@@ -6,7 +6,7 @@ defmodule Rekindle.Plugin.GPUI do
   alias Rekindle.Plugin.{Cargo, Spec}
   alias Rekindle.Plugin.Cargo.Dependency
 
-  @zed_revision "55007f518bc1d49e6b3291c5eaa1aabf649b36fd"
+  @gpui_kit_version "0.12.0"
 
   @impl true
   def name, do: "gpui"
@@ -15,11 +15,15 @@ defmodule Rekindle.Plugin.GPUI do
   def spec(_options) do
     %Spec{
       name: name(),
-      dependency: "gpui",
+      dependency: "gpui-kit",
       source: {:rekindle, "templates/client/gpui"},
+      lockfile: "Cargo.lock",
       files: %{
-        "Cargo.lock" => "Cargo.lock",
-        "src/lib.rs" => "src/lib.rs"
+        "src/lib.rs" => "src/lib.rs",
+        "assets/fonts/OFL.txt" => "assets/fonts/OFL.txt"
+      },
+      assets: %{
+        "assets/fonts/IBMPlexSans-Regular.ttf" => "assets/fonts/IBMPlexSans-Regular.ttf"
       },
       entries: %{
         web: "src/bin/web.rs",
@@ -28,23 +32,18 @@ defmodule Rekindle.Plugin.GPUI do
       cargo: %Cargo{
         dependencies: [
           %Dependency{
-            name: "gpui",
-            git: "https://github.com/zed-industries/zed",
-            rev: @zed_revision
-          },
-          %Dependency{
-            name: "gpui_platform",
-            git: "https://github.com/zed-industries/zed",
-            rev: @zed_revision,
-            features: ["wayland", "x11"]
+            name: "gpui-kit",
+            version: @gpui_kit_version,
+            default_features: false,
+            features: ["gpui-fast", "component", "assets", "x11"]
           }
         ],
         dev_dependencies: [
           %Dependency{
-            name: "gpui",
-            git: "https://github.com/zed-industries/zed",
-            rev: @zed_revision,
-            features: ["test-support"]
+            name: "gpui-kit",
+            version: @gpui_kit_version,
+            default_features: false,
+            features: ["gpui-fast", "test-support"]
           }
         ],
         target_dependencies: [
@@ -61,9 +60,9 @@ defmodule Rekindle.Plugin.GPUI do
           {"release", lto: "thin"}
         ]
       },
-      toolchain: "nightly",
+      toolchain: "1.100.1",
       web: %Spec.Web{
-        graphics: :webgpu,
+        graphics: :webgl2,
         host: "",
         style: """
         * {

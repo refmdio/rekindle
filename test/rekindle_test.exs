@@ -25,7 +25,7 @@ defmodule RekindleTest do
     assert [{Rekindle.Development.Core, core, :supervisor, _modules}] =
              Supervisor.which_children(pid)
 
-    assert length(Supervisor.which_children(core)) == 3
+    assert length(Supervisor.which_children(core)) == 2
 
     assert %{web: _status} =
              status =
@@ -120,9 +120,9 @@ defmodule RekindleTest do
         "rekindle-supervisor-#{System.unique_integer([:positive, :monotonic])}"
       )
 
-    File.mkdir_p!(Path.join(root, "client/src/bin"))
+    File.mkdir_p!(Path.join(root, "crates/app/src/bin"))
 
-    File.write!(Path.join(root, "client/Cargo.toml"), """
+    File.write!(Path.join(root, "crates/app/Cargo.toml"), """
     [package]
     name = "client"
     version = "0.1.0"
@@ -130,7 +130,7 @@ defmodule RekindleTest do
     """)
 
     Enum.each(targets, fn target ->
-      File.write!(Path.join(root, "client/src/bin/#{target}.rs"), "fn main() {}\n")
+      File.write!(Path.join(root, "crates/app/src/bin/#{target}.rs"), "fn main() {}\n")
     end)
 
     root

@@ -99,6 +99,12 @@ defmodule Rekindle.Plugin do
       not valid_files?(spec.files) ->
         {:error, "#{inspect(module)} returned invalid source files"}
 
+      not valid_files?(spec.assets) ->
+        {:error, "#{inspect(module)} returned invalid binary assets"}
+
+      not (is_nil(spec.lockfile) or valid_path?(spec.lockfile)) ->
+        {:error, "#{inspect(module)} returned an invalid lockfile"}
+
       not valid_entries?(spec.entries) ->
         {:error, "#{inspect(module)} returned invalid target entries"}
 

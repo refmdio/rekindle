@@ -1,3 +1,3 @@
 fn main() -> iced::Result {
-    client::run()
+    app::run()
 }

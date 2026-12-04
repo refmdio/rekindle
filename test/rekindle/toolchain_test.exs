@@ -5,7 +5,7 @@ defmodule Rekindle.ToolchainTest do
 
   test "resolves Cargo through rustup in the client directory" do
     root = tmp_dir()
-    client = Path.join(root, "client")
+    client = Path.join(root, "crates/app")
     cargo = Path.join(root, "toolchains/nightly/bin/cargo")
     rustc = Path.join(root, "toolchains/nightly/bin/rustc")
     rustup = Path.join(root, "bin/rustup")
@@ -51,7 +51,7 @@ defmodule Rekindle.ToolchainTest do
 
   test "does not fall back to a system Cargo when the project toolchain is unavailable" do
     root = tmp_dir()
-    client = Path.join(root, "client")
+    client = Path.join(root, "crates/app")
     rustup = Path.join(root, "bin/rustup")
 
     File.mkdir_p!(client)

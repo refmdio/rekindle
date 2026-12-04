@@ -6,11 +6,11 @@ use slint::ComponentHandle;
 use wasm_bindgen::{JsCast, closure::Closure};
 
 thread_local! {
-    static UI: OnceCell<client::AppWindow> = const { OnceCell::new() };
+    static UI: OnceCell<app::AppWindow> = const { OnceCell::new() };
     static RESIZE_HANDLER: OnceCell<Closure<dyn FnMut()>> = const { OnceCell::new() };
 }
 
-fn resize_to_viewport(ui: &client::AppWindow) {
+fn resize_to_viewport(ui: &app::AppWindow) {
     let window = web_sys::window().expect("missing browser window");
     let width = window
         .inner_width()
@@ -47,7 +47,7 @@ pub fn start() {
     slint::platform::set_platform(Box::new(backend))
         .expect("failed to install the Slint Web backend");
 
-    let ui = client::create().expect("failed to create the application");
+    let ui = app::create().expect("failed to create the application");
     ui.show().expect("failed to show the application");
 
     let ui_handle = ui.as_weak();

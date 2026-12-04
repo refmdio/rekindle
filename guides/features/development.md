@@ -78,7 +78,12 @@ without an HTTP server. Enabled targets in the main Rekindle configuration
 remain available to explicit and release builds regardless of the active
 development selection.
 
-Files below `client/` are watched and rebuilt through Cargo. A successful Web
+Files in every workspace member package are watched and rebuilt through Cargo.
+Changes to a target's own entry or to the client's `public/` directory rebuild
+only that target; other changes rebuild every active target. Changes to the
+root `Cargo.toml`, `Cargo.lock`, or `rust-toolchain.toml` rebuild every active
+target and update the watched packages, so crates added to the workspace are
+watched without restarting development. A successful Web
 build publishes an immutable development generation and notifies connected
 browser runtimes over WebSocket. For a desktop replacement, Rekindle stops the
 current process before starting the replacement. If the replacement exits,

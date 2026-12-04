@@ -41,10 +41,7 @@ impl eframe::App for TemplateApp {
                             ui.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                     });
-                    ui.add_space(16.0);
                 }
-
-                egui::widgets::global_theme_preference_buttons(ui);
             });
         });
 
@@ -52,8 +49,9 @@ impl eframe::App for TemplateApp {
             ui.heading("eframe template");
 
             ui.horizontal(|ui| {
-                ui.label("Write something: ");
-                ui.text_edit_singleline(&mut self.label);
+                let label = ui.label("Write something: ");
+                ui.text_edit_singleline(&mut self.label)
+                    .labelled_by(label.id);
             });
 
             ui.add(egui::Slider::new(&mut self.value, 0.0..=10.0).text("value"));
@@ -69,7 +67,6 @@ impl eframe::App for TemplateApp {
 
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                 powered_by_egui_and_eframe(ui);
-                egui::warn_if_debug_build(ui);
             });
         });
     }

@@ -8,9 +8,9 @@ defmodule Rekindle.WebBuildTest do
         "rekindle-web-build-#{System.unique_integer([:positive, :monotonic])}"
       )
 
-    File.mkdir_p!(Path.join(root, "client/src/bin"))
-    File.write!(Path.join(root, "client/Cargo.toml"), "[package]\nname = \"fixture_ui\"\n")
-    File.write!(Path.join(root, "client/src/bin/web.rs"), "fn main() {}\n")
+    File.mkdir_p!(Path.join(root, "crates/app/src/bin"))
+    File.write!(Path.join(root, "crates/app/Cargo.toml"), "[package]\nname = \"fixture_ui\"\n")
+    File.write!(Path.join(root, "crates/app/src/bin/web.rs"), "fn main() {}\n")
 
     Application.put_env(:rekindle_web_build_test, Rekindle,
       plugin: Rekindle.Plugin.GPUI,
@@ -26,8 +26,8 @@ defmodule Rekindle.WebBuildTest do
   end
 
   test "publishes and selects a complete development generation", %{root: root} do
-    File.mkdir_p!(Path.join(root, "client/public/images"))
-    File.write!(Path.join(root, "client/public/images/icon.txt"), "icon")
+    File.mkdir_p!(Path.join(root, "crates/app/public/images"))
+    File.write!(Path.join(root, "crates/app/public/images/icon.txt"), "icon")
     tools = fake_tools(root, "first")
 
     assert {:ok, first} = build(root, tools)
@@ -133,8 +133,8 @@ defmodule Rekindle.WebBuildTest do
   end
 
   test "rejects a public asset that collides with generated output", %{root: root} do
-    File.mkdir_p!(Path.join(root, "client/public"))
-    File.write!(Path.join(root, "client/public/app.js"), "collision")
+    File.mkdir_p!(Path.join(root, "crates/app/public"))
+    File.write!(Path.join(root, "crates/app/public/app.js"), "collision")
     tools = fake_tools(root, "first")
 
     assert {:error, %Rekindle.Web.Error{kind: :asset_collision}} = build(root, tools)
@@ -250,8 +250,8 @@ defmodule Rekindle.WebBuildTest do
 
   test "rejects a public workers directory that collides with generated output", %{root: root} do
     configure_workers()
-    File.mkdir_p!(Path.join(root, "client/public/workers"))
-    File.write!(Path.join(root, "client/public/workers/keep.txt"), "keep")
+    File.mkdir_p!(Path.join(root, "crates/app/public/workers"))
+    File.write!(Path.join(root, "crates/app/public/workers/keep.txt"), "keep")
     tools = fake_tools(root, "first", workers: ["storage"])
 
     assert {:error, %Rekindle.Web.Error{kind: :asset_collision}} = build(root, tools)
@@ -286,27 +286,27 @@ defmodule Rekindle.WebBuildTest do
     }
 
     cargo = Path.join(root, "fake-cargo")
-    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.126", env)
+    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.130", env)
     File.mkdir_p!(Path.dirname(wasm_bindgen))
     package_id = "fixture_ui 0.1.0"
-    artifact = Path.join(root, "client/target/wasm32-unknown-unknown/debug/web.wasm")
+    artifact = Path.join(root, "crates/app/target/wasm32-unknown-unknown/debug/web.wasm")
 
     worker_artifact =
-      Path.join(root, "client/target/wasm32-unknown-unknown/debug/storage-worker.wasm")
+      Path.join(root, "crates/app/target/wasm32-unknown-unknown/debug/storage-worker.wasm")
 
     targets =
       [
         %{
           "name" => "web",
           "kind" => ["bin"],
-          "src_path" => Path.join(root, "client/src/bin/web.rs")
+          "src_path" => Path.join(root, "crates/app/src/bin/web.rs")
         }
       ] ++
         Enum.map(Keyword.get(options, :workers, []), fn name ->
           %{
             "name" => name <> "-worker",
             "kind" => ["bin"],
-            "src_path" => Path.join(root, "client/src/bin/#{name}-worker.rs")
+            "src_path" => Path.join(root, "crates/app/src/bin/#{name}-worker.rs")
           }
         end)
 
@@ -316,13 +316,14 @@ defmodule Rekindle.WebBuildTest do
           %{
             "id" => package_id,
             "name" => "fixture_ui",
-            "manifest_path" => Path.join(root, "client/Cargo.toml"),
+            "manifest_path" => Path.join(root, "crates/app/Cargo.toml"),
             "targets" => targets,
-            "dependencies" => [%{"name" => "gpui"}]
+            "dependencies" => [%{"name" => "gpui-kit"}]
           }
         ],
         "workspace_members" => [package_id],
-        "target_directory" => Path.join(root, "client/target")
+        "workspace_root" => root,
+        "target_directory" => Path.join(root, "crates/app/target")
       })
 
     compiler_artifact =
@@ -370,7 +371,7 @@ defmodule Rekindle.WebBuildTest do
     write_executable(wasm_bindgen, """
     #!/bin/sh
     if [ "$1" = "--version" ]; then
-      echo "wasm-bindgen 0.2.126"
+      echo "wasm-bindgen 0.2.130"
       exit 0
     fi
     out_name=""

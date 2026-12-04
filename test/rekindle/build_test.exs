@@ -45,7 +45,8 @@ defmodule Rekindle.BuildTest do
   end
 
   test "returns a Cargo artifact without starting it", %{root: root} do
-    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "client"))
+    File.mkdir_p!(Path.dirname(Path.join(root, "crates/app")))
+    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "crates/app"))
 
     Application.put_env(:rekindle_build_test, Rekindle,
       plugin: Rekindle.Plugin.GPUI,
@@ -68,7 +69,8 @@ defmodule Rekindle.BuildTest do
   end
 
   test "Mix build renders bounded Rust diagnostics", %{root: root} do
-    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "client"))
+    File.mkdir_p!(Path.dirname(Path.join(root, "crates/app")))
+    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "crates/app"))
     marker = "\n[diagnostics truncated]"
     prefix_size = 64_000 - byte_size(marker)
     alignment = rem(prefix_size - 1, 4)
@@ -114,7 +116,8 @@ defmodule Rekindle.BuildTest do
   end
 
   test "Mix build reports malformed Cargo messages as a controlled failure", %{root: root} do
-    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "client"))
+    File.mkdir_p!(Path.dirname(Path.join(root, "crates/app")))
+    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "crates/app"))
 
     malformed =
       Jason.encode!(%{
@@ -188,19 +191,20 @@ defmodule Rekindle.BuildTest do
           %{
             "id" => package_id,
             "name" => "fixture_ui",
-            "manifest_path" => Path.join(root, "client/Cargo.toml"),
+            "manifest_path" => Path.join(root, "crates/app/Cargo.toml"),
             "targets" => [
               %{
                 "name" => "desktop",
                 "kind" => ["bin"],
-                "src_path" => Path.join(root, "client/src/bin/desktop.rs")
+                "src_path" => Path.join(root, "crates/app/src/bin/desktop.rs")
               }
             ],
-            "dependencies" => [%{"name" => "gpui"}]
+            "dependencies" => [%{"name" => "gpui-kit"}]
           }
         ],
         "workspace_members" => [package_id],
-        "target_directory" => Path.join(root, "client/target")
+        "workspace_root" => root,
+        "target_directory" => Path.join(root, "crates/app/target")
       })
 
     File.mkdir_p!(bin)

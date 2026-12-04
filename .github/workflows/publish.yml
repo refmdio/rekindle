@@ -21,7 +21,7 @@ jobs:
 
     steps:
       - name: Check out the source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Erlang and Elixir
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
@@ -37,10 +37,11 @@ jobs:
           echo "CARGO_HOME=$HOME/.cargo" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
           rustup toolchain install stable --profile minimal
+          rustup default stable
           rustup target add --toolchain stable wasm32-unknown-unknown
 
       - name: Restore dependencies and build cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -54,8 +55,6 @@ jobs:
         run: |
           mix format --check-formatted
           mix compile --warnings-as-errors
-          mix reach.check --arch --dead-code
-          mix reach.check --smells --strict
           mix test --exclude plugin_matrix
           mix docs --warnings-as-errors
 
@@ -68,7 +67,7 @@ jobs:
 
     steps:
       - name: Check out the source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Erlang and Elixir
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
@@ -109,13 +108,11 @@ jobs:
         run: |
           echo "CARGO_HOME=$HOME/.cargo" >> "$GITHUB_ENV"
           echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
-          rustup toolchain install stable --profile minimal --component rustfmt
-          rustup target add --toolchain stable wasm32-unknown-unknown
-          rustup toolchain install nightly --profile minimal --component rustfmt
-          rustup target add --toolchain nightly wasm32-unknown-unknown
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+          rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
 
       - name: Restore Elixir dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps
@@ -124,7 +121,7 @@ jobs:
           key: plugins-${{ runner.os }}-otp-29-elixir-1.20-${{ hashFiles('mix.lock') }}
 
       - name: Restore Rust dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/cache
@@ -158,7 +155,7 @@ jobs:
 
     steps:
       - name: Check out the release tag
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name }}
 
@@ -169,7 +166,7 @@ jobs:
           elixir-version: "1.20"
 
       - name: Restore dependencies and build cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deps

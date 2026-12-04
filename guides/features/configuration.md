@@ -21,9 +21,15 @@ config :my_app, Rekindle,
   `:desktop`, or both.
 - `:public_dir` — Web release publication root. Defaults to `"priv/static"`;
   another location must be an absolute path.
+- `:client_path` — location of the Rust client package, relative to the
+  project root. Defaults to `"crates/app"`. Its last segment is the Cargo
+  package name, so it must start with a letter and contain only letters,
+  digits, `_`, and `-`. The installer accepts the same value as
+  `--client-path`.
 
-The Rust client is located at `client/`. Web release output is published below
-`<public_dir>/rekindle/`.
+The project root holds the Cargo workspace (`Cargo.toml`, `Cargo.lock`, and
+`rust-toolchain.toml`), and Rekindle runs Cargo from there. Web release output
+is published below `<public_dir>/rekindle/`.
 
 ## Target options
 

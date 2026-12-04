@@ -15,8 +15,8 @@ defmodule Rekindle.Plugin.Iced do
       name: name(),
       dependency: "iced",
       source: {:rekindle, "templates/client/iced"},
+      lockfile: "Cargo.lock",
       files: %{
-        "Cargo.lock" => "Cargo.lock",
         "src/lib.rs" => "src/lib.rs"
       },
       entries: %{
@@ -48,7 +48,7 @@ defmodule Rekindle.Plugin.Iced do
            ]}
         ]
       },
-      toolchain: "stable",
+      toolchain: "1.100.1",
       web: %Spec.Web{
         graphics: :webgl2,
         host: "",

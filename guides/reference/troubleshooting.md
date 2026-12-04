@@ -50,8 +50,9 @@ the HTTP server.
 ## A remote browser cannot use WebGPU
 
 WebGPU is restricted to secure contexts. `http://localhost` is treated as
-potentially trustworthy, but an HTTP address on another device is not. Serve
-remote development and deployed applications over HTTPS.
+potentially trustworthy, but an HTTP address on another device is not. GPUI
+then falls back to WebGL2, and a plugin that requires WebGPU fails to start.
+Serve remote development and deployed applications over HTTPS.
 
 This differs from a graphics adapter failure in a secure context. For that
 case, check browser support and hardware acceleration.

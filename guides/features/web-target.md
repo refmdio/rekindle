@@ -47,9 +47,10 @@ digested and compressed derivatives to the published files.
 
 ## Browser requirements
 
-GPUI requires WebGPU. The egui, Slint, and Iced templates use WebGL2. Browser
-graphics APIs can require hardware acceleration and a supported adapter.
+Every built-in template runs with WebGL2. GPUI uses WebGPU instead when the
+browser provides it. Browser graphics APIs can require hardware acceleration
+and a supported adapter.
 
-WebGPU also requires a secure context. `http://localhost` is treated as
-potentially trustworthy, but an HTTP address accessed from another device is
-not. Use HTTPS for remote development and deployment.
+WebGPU requires a secure context. `http://localhost` is treated as potentially
+trustworthy, but an HTTP address accessed from another device is not, so GPUI
+falls back to WebGL2 there. Use HTTPS for remote development and deployment.

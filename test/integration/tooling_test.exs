@@ -7,7 +7,8 @@ defmodule Rekindle.ToolingTest do
 
   setup do
     root = tmp_dir()
-    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "client"))
+    File.mkdir_p!(Path.dirname(Path.join(root, "crates/app")))
+    File.cp_r!("test/fixtures/cargo_project", Path.join(root, "crates/app"))
     generate_lockfile(root)
 
     previous = Application.get_env(:rekindle_tooling_test, Rekindle)
@@ -25,9 +26,13 @@ defmodule Rekindle.ToolingTest do
       end
     end)
 
+    # The temporary HOME isolates Rekindle's caches. Rustup and Cargo keep
+    # their own homes so that the real toolchain remains reachable.
     environment = %{
       "HOME" => Path.join(root, "home"),
-      "XDG_CACHE_HOME" => Path.join(root, "cache")
+      "XDG_CACHE_HOME" => Path.join(root, "cache"),
+      "RUSTUP_HOME" => System.get_env("RUSTUP_HOME", Path.join(System.user_home!(), ".rustup")),
+      "CARGO_HOME" => System.get_env("CARGO_HOME", Path.join(System.user_home!(), ".cargo"))
     }
 
     rustup = fake_rustup(root, [host_target!()])
@@ -51,21 +56,21 @@ defmodule Rekindle.ToolingTest do
 
     assert {:ok, second} = Setup.run(:rekindle_tooling_test, :enabled, context.options)
     refute Enum.any?(second, &(&1.status == :changed))
-    assert_trace_cwds(context.root, "rustup", Path.join(context.root, "client"))
-    assert_trace_cwds(context.root, "cargo", Path.join(context.root, "client"))
-    assert_trace_cwds(context.root, "wasm-bindgen", Path.join(context.root, "client"))
+    assert_trace_cwds(context.root, "rustup", context.root)
+    assert_trace_cwds(context.root, "cargo", context.root)
+    assert_trace_cwds(context.root, "wasm-bindgen", context.root)
 
     assert {:ok, path} =
-             Toolchain.resolve_wasm_bindgen("0.2.126", env: context.environment, cd: context.root)
+             Toolchain.resolve_wasm_bindgen("0.2.130", env: context.environment, cd: context.root)
 
-    assert path =~ "/cache/rekindle/tools/wasm-bindgen/0.2.126/"
+    assert path =~ "/cache/rekindle/tools/wasm-bindgen/0.2.130/"
   end
 
   test "desktop selection does not install Web tooling", context do
     assert {:ok, checks} = Setup.run(:rekindle_tooling_test, :desktop, context.options)
     refute Enum.any?(checks, &(&1.name == :wasm_bindgen))
 
-    refute File.exists?(Toolchain.wasm_bindgen_path("0.2.126", context.environment))
+    refute File.exists?(Toolchain.wasm_bindgen_path("0.2.130", context.environment))
   end
 
   test "setup reports missing executables and failed installation", context do
@@ -117,9 +122,9 @@ defmodule Rekindle.ToolingTest do
            )
 
     assert snapshot(context.root) == before
-    assert_trace_cwds(context.root, "rustup", Path.join(context.root, "client"))
-    assert_trace_cwds(context.root, "cargo", Path.join(context.root, "client"))
-    assert_trace_cwds(context.root, "wasm-bindgen", Path.join(context.root, "client"))
+    assert_trace_cwds(context.root, "rustup", context.root)
+    assert_trace_cwds(context.root, "cargo", context.root)
+    assert_trace_cwds(context.root, "wasm-bindgen", context.root)
   end
 
   test "Doctor reports Cargo readiness", context do
@@ -246,6 +251,8 @@ defmodule Rekindle.ToolingTest do
     previous_path = System.get_env("PATH")
     previous_home = System.get_env("HOME")
     previous_cache = System.get_env("XDG_CACHE_HOME")
+    previous_rustup_home = System.get_env("RUSTUP_HOME")
+    previous_cargo_home = System.get_env("CARGO_HOME")
     real_cargo = System.find_executable("cargo")
 
     on_exit(fn ->
@@ -253,6 +260,8 @@ defmodule Rekindle.ToolingTest do
       restore_system_env("PATH", previous_path)
       restore_system_env("HOME", previous_home)
       restore_system_env("XDG_CACHE_HOME", previous_cache)
+      restore_system_env("RUSTUP_HOME", previous_rustup_home)
+      restore_system_env("CARGO_HOME", previous_cargo_home)
     end)
 
     Application.put_env(:rekindle, Rekindle,
@@ -263,6 +272,8 @@ defmodule Rekindle.ToolingTest do
     System.put_env("PATH", context.root <> ":" <> (previous_path || ""))
     System.put_env("HOME", context.environment["HOME"])
     System.put_env("XDG_CACHE_HOME", context.environment["XDG_CACHE_HOME"])
+    System.put_env("RUSTUP_HOME", context.environment["RUSTUP_HOME"])
+    System.put_env("CARGO_HOME", context.environment["CARGO_HOME"])
 
     File.cd!(context.root, fn ->
       Mix.Task.reenable("rekindle.setup")
@@ -314,7 +325,7 @@ defmodule Rekindle.ToolingTest do
     {_output, 0} =
       System.cmd(
         System.find_executable("cargo"),
-        ["generate-lockfile", "--manifest-path", Path.join(root, "client/Cargo.toml")],
+        ["generate-lockfile", "--manifest-path", Path.join(root, "crates/app/Cargo.toml")],
         stderr_to_stdout: true
       )
   end
@@ -367,7 +378,7 @@ defmodule Rekindle.ToolingTest do
           cat > "$install_root/bin/wasm-bindgen" <<'REKINDLE_TOOL'
           #!/bin/sh
           printf '%s\\n' "$PWD" >> "#{wasm_bindgen_trace}"
-          echo "wasm-bindgen 0.2.126"
+          echo "wasm-bindgen 0.2.130"
           REKINDLE_TOOL
           chmod +x "$install_root/bin/wasm-bindgen"
           exit 0

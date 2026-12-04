@@ -200,7 +200,7 @@ defmodule Rekindle.Web.Builder do
 
     case File.stat(source) do
       {:ok, %{type: :directory}} -> copy_directory(source, destination)
-      {:ok, _stat} -> error(:copy_public, "client/public is not a directory")
+      {:ok, _stat} -> error(:copy_public, "#{source} is not a directory")
       {:error, :enoent} -> :ok
       {:error, reason} -> file_error(:copy_public, source, reason)
     end

@@ -17,7 +17,7 @@ defmodule Rekindle.Doctor do
   end
 
   defp inspect_project(project, options) do
-    options = Keyword.put(options, :cd, project.client_root)
+    options = Keyword.put(options, :cd, project.root)
     targets = project.targets |> Map.keys() |> Enum.sort()
 
     checks =

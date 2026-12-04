@@ -8,9 +8,9 @@ defmodule Rekindle.DesktopBuildTest do
         "rekindle-desktop-build-#{System.unique_integer([:positive, :monotonic])}"
       )
 
-    File.mkdir_p!(Path.join(root, "client/src/bin"))
-    File.write!(Path.join(root, "client/Cargo.toml"), "[package]\nname = \"fixture_ui\"\n")
-    File.write!(Path.join(root, "client/src/bin/desktop.rs"), "fn main() {}\n")
+    File.mkdir_p!(Path.join(root, "crates/app/src/bin"))
+    File.write!(Path.join(root, "crates/app/Cargo.toml"), "[package]\nname = \"fixture_ui\"\n")
+    File.write!(Path.join(root, "crates/app/src/bin/desktop.rs"), "fn main() {}\n")
 
     Application.put_env(:rekindle_desktop_build_test, Rekindle,
       plugin: Rekindle.Plugin.GPUI,
@@ -126,7 +126,7 @@ defmodule Rekindle.DesktopBuildTest do
     {:ok, target} = Rekindle.Toolchain.host_target()
     launched = Path.join(root, "launched")
     mode = Path.join(root, "desktop-mode")
-    artifact = Path.join(root, "client/target/#{target}/debug/desktop")
+    artifact = Path.join(root, "crates/app/target/#{target}/debug/desktop")
     rustc = Path.join(root, "fake-rustc")
     cargo = Path.join(root, "fake-cargo")
     package_id = "fixture_ui 0.1.0"
@@ -143,19 +143,20 @@ defmodule Rekindle.DesktopBuildTest do
           %{
             "id" => package_id,
             "name" => "fixture_ui",
-            "manifest_path" => Path.join(root, "client/Cargo.toml"),
+            "manifest_path" => Path.join(root, "crates/app/Cargo.toml"),
             "targets" => [
               %{
                 "name" => "desktop",
                 "kind" => ["bin"],
-                "src_path" => Path.join(root, "client/src/bin/desktop.rs")
+                "src_path" => Path.join(root, "crates/app/src/bin/desktop.rs")
               }
             ],
-            "dependencies" => [%{"name" => "gpui"}]
+            "dependencies" => [%{"name" => "gpui-kit"}]
           }
         ],
         "workspace_members" => [package_id],
-        "target_directory" => Path.join(root, "client/target")
+        "workspace_root" => root,
+        "target_directory" => Path.join(root, "crates/app/target")
       })
 
     compiler_artifact =

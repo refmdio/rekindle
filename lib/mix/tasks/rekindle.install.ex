@@ -7,9 +7,10 @@ if Code.ensure_loaded?(Igniter) do
         mix igniter.install rekindle --plugin gpui --targets web,desktop
 
     Valid plugins are `gpui`, `egui`, `slint`, and `iced`. Targets can be
-    `web`, `desktop`, or both. The installer creates `client/` and does not
-    overwrite an existing Rust project. When a Phoenix endpoint is present, it
-    also installs the Phoenix Web integration.
+    `web`, `desktop`, or both. The installer creates a Cargo workspace at the
+    project root with the client package at `crates/app`, or at the path given
+    by `--client-path`, and does not overwrite existing files. When a Phoenix
+    endpoint is present, it also installs the Phoenix Web integration.
     """
 
     use Igniter.Mix.Task
@@ -19,7 +20,7 @@ if Code.ensure_loaded?(Igniter) do
       %Igniter.Mix.Task.Info{
         group: :rekindle,
         example: "mix igniter.install rekindle --plugin gpui --targets web,desktop",
-        schema: [plugin: :string, targets: :csv]
+        schema: [plugin: :string, targets: :csv, client_path: :string]
       }
     end
 

@@ -109,10 +109,10 @@ defmodule Rekindle.ReleaseTest do
     cache = Path.join(root, "cache")
     cargo = Path.join(bin, "cargo")
     rustc = Path.join(bin, "rustc")
-    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.126", %{"XDG_CACHE_HOME" => cache})
+    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.130", %{"XDG_CACHE_HOME" => cache})
     package_id = "release_client 0.1.0"
-    web_artifact = Path.join(root, "client/target/wasm32-unknown-unknown/release/web.wasm")
-    desktop_artifact = Path.join(root, "client/target/#{target}/release/desktop")
+    web_artifact = Path.join(root, "crates/app/target/wasm32-unknown-unknown/release/web.wasm")
+    desktop_artifact = Path.join(root, "crates/app/target/#{target}/release/desktop")
 
     metadata =
       Jason.encode!(%{
@@ -120,24 +120,25 @@ defmodule Rekindle.ReleaseTest do
           %{
             "id" => package_id,
             "name" => "release_client",
-            "manifest_path" => Path.join(root, "client/Cargo.toml"),
+            "manifest_path" => Path.join(root, "crates/app/Cargo.toml"),
             "targets" => [
               %{
                 "name" => "web",
                 "kind" => ["bin"],
-                "src_path" => Path.join(root, "client/src/bin/web.rs")
+                "src_path" => Path.join(root, "crates/app/src/bin/web.rs")
               },
               %{
                 "name" => "desktop",
                 "kind" => ["bin"],
-                "src_path" => Path.join(root, "client/src/bin/desktop.rs")
+                "src_path" => Path.join(root, "crates/app/src/bin/desktop.rs")
               }
             ],
-            "dependencies" => [%{"name" => "gpui"}]
+            "dependencies" => [%{"name" => "gpui-kit"}]
           }
         ],
         "workspace_members" => [package_id],
-        "target_directory" => Path.join(root, "client/target")
+        "workspace_root" => root,
+        "target_directory" => Path.join(root, "crates/app/target")
       })
 
     web_message = compiler_message(package_id, "web", web_artifact, nil)
@@ -163,12 +164,12 @@ defmodule Rekindle.ReleaseTest do
 
     write(
       root,
-      "client/Cargo.toml",
+      "crates/app/Cargo.toml",
       "[package]\nname = \"release_client\"\nversion = \"0.1.0\"\n"
     )
 
-    write(root, "client/src/bin/web.rs", "fn main() {}\n")
-    write(root, "client/src/bin/desktop.rs", "fn main() {}\n")
+    write(root, "crates/app/src/bin/web.rs", "fn main() {}\n")
+    write(root, "crates/app/src/bin/desktop.rs", "fn main() {}\n")
     File.write!(mode, "first")
 
     write_executable(
@@ -213,7 +214,7 @@ defmodule Rekindle.ReleaseTest do
       """
       #!/bin/sh
       if [ "$1" = "--version" ]; then
-        printf 'wasm-bindgen 0.2.126\\n'
+        printf 'wasm-bindgen 0.2.130\\n'
         exit 0
       fi
       while [ "$#" -gt 0 ]; do
