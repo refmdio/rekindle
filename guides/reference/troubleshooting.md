@@ -16,8 +16,10 @@ Run:
 mix rekindle.setup web
 ```
 
-Rekindle installs its pinned `wasm-bindgen-cli` into a versioned user cache.
-There is no need to install or replace a global copy.
+Rekindle installs its pinned `wasm-bindgen-cli` into a versioned user cache,
+and also installs the pinned Binaryen `wasm-opt` when `:wasm_opt` is enabled
+for the `:web` target or any of its workers. There is no need to install or
+replace a global copy.
 
 ## Cargo reports a missing target
 

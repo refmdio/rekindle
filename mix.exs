@@ -23,7 +23,7 @@ defmodule Rekindle.MixProject do
 
   def application do
     [
-      extra_applications: [:crypto, :logger],
+      extra_applications: [:crypto, :inets, :logger, :public_key, :ssl],
       mod: {Rekindle.Application, []}
     ]
   end

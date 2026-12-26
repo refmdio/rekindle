@@ -11,8 +11,9 @@ defmodule Mix.Tasks.Rekindle.Setup do
       mix rekindle.setup all
 
   The Web setup installs the pinned `wasm-bindgen-cli` into Rekindle's
-  versioned user cache. Cargo and target readiness are checked before tools are
-  installed.
+  versioned user cache, and also installs the pinned Binaryen `wasm-opt` when
+  `:wasm_opt` is enabled on the `:web` target or any of its workers. Cargo and
+  target readiness are checked before tools are installed.
   """
 
   @impl Mix.Task

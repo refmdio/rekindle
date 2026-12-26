@@ -10,7 +10,7 @@ defmodule Rekindle.Setup do
   def run(otp_app, selection \\ :enabled, options \\ []) do
     with {:ok, project} <- Config.load(otp_app, options),
          {:ok, targets} <- select_targets(project, selection) do
-      prepare(targets, Keyword.put(options, :cd, project.root))
+      prepare(project, targets, Keyword.put(options, :cd, project.root))
     else
       {:error, error} -> {:error, [failed(:configuration, Exception.message(error))]}
     end
@@ -23,12 +23,12 @@ defmodule Rekindle.Setup do
   defp select_targets(_project, target),
     do: {:error, ArgumentError.exception("unknown setup target: #{inspect(target)}")}
 
-  defp prepare(targets, options) do
+  defp prepare(project, targets, options) do
     case executables(options) do
       {:ok, checks} ->
         case prepare_rust_targets(targets, options) do
           {:ok, target_checks} ->
-            case prepare_wasm_bindgen(targets, options) do
+            case prepare_web_tools(project, targets, options) do
               {:ok, wasm_checks} -> {:ok, checks ++ target_checks ++ wasm_checks}
               {:error, wasm_checks} -> {:error, checks ++ target_checks ++ wasm_checks}
             end
@@ -121,9 +121,28 @@ defmodule Rekindle.Setup do
     end
   end
 
-  defp prepare_wasm_bindgen([:desktop], _options), do: {:ok, []}
+  defp prepare_web_tools(project, targets, options) do
+    if :web in targets do
+      case prepare_wasm_bindgen(options) do
+        {:ok, bindgen_checks} ->
+          if Config.web_uses_wasm_opt?(project) do
+            case prepare_wasm_opt(options) do
+              {:ok, opt_checks} -> {:ok, bindgen_checks ++ opt_checks}
+              {:error, opt_checks} -> {:error, bindgen_checks ++ opt_checks}
+            end
+          else
+            {:ok, bindgen_checks}
+          end
 
-  defp prepare_wasm_bindgen(_targets, options) do
+        {:error, bindgen_checks} ->
+          {:error, bindgen_checks}
+      end
+    else
+      {:ok, []}
+    end
+  end
+
+  defp prepare_wasm_bindgen(options) do
     version = Toolchain.wasm_bindgen_version()
 
     case Toolchain.resolve_wasm_bindgen(version, options) do
@@ -137,6 +156,24 @@ defmodule Rekindle.Setup do
 
           {:error, error} ->
             {:error, [failed(:wasm_bindgen, Exception.message(error))]}
+        end
+    end
+  end
+
+  defp prepare_wasm_opt(options) do
+    version = Toolchain.wasm_opt_version()
+
+    case Toolchain.resolve_wasm_opt(version, options) do
+      {:ok, path} ->
+        {:ok, [passed(:wasm_opt, "wasm-opt #{version} found at #{path}")]}
+
+      {:error, _missing} ->
+        case Toolchain.install_wasm_opt(version, options) do
+          {:ok, path} ->
+            {:ok, [changed(:wasm_opt, "installed wasm-opt #{version} at #{path}")]}
+
+          {:error, error} ->
+            {:error, [failed(:wasm_opt, Exception.message(error))]}
         end
     end
   end

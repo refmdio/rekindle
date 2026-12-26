@@ -45,8 +45,14 @@ Each target accepts:
 - `:profiles` — Cargo profile names for Rekindle's `:dev` and `:release`
   modes. Defaults to `[dev: "dev", release: "release"]`.
 - `:workers` — Web-only auxiliary WebAssembly workers keyed by a safe URL
-  segment. Each worker accepts `:package`, `:binary`, and `:features`; its
-  features default to `["web"]`.
+  segment. Each worker accepts `:package`, `:binary`, `:features`, and
+  `:wasm_opt`; its features default to `["web"]`, and `:wasm_opt` inherits the
+  parent `:web` target setting unless overridden.
+- `:wasm_opt` — Web-only release optimization using Binaryen's `wasm-opt`.
+  Defaults to `false`. Set `wasm_opt: true` to optimize release WebAssembly
+  binaries with Rekindle's default `-Oz` flag set, or
+  `wasm_opt: [args: [...]]` to supply explicit `wasm-opt` flags (excluding
+  `-o` / `--output`). Development builds never run `wasm-opt`.
 
 For example:
 
@@ -86,7 +92,8 @@ config :my_app, Rekindle,
         storage: [
           package: "storage_worker",
           binary: "storage-worker",
-          features: ["web"]
+          features: ["web"],
+          wasm_opt: [args: ["-Os", "--strip-debug"]]
         ]
       ]
     ]

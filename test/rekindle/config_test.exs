@@ -247,6 +247,153 @@ defmodule Rekindle.ConfigTest do
              Config.load(:rekindle_config_test)
   end
 
+  test "defaults wasm_opt to false and normalizes true and custom args on web" do
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [], desktop: []]
+    )
+
+    assert {:ok, project} = Config.load(:rekindle_config_test)
+    assert project.targets.web.wasm_opt == false
+    assert project.targets.desktop.wasm_opt == false
+    refute Config.Target.wasm_opt_enabled?(project.targets.web)
+    refute Config.web_uses_wasm_opt?(project)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [wasm_opt: true]]
+    )
+
+    assert {:ok, project} = Config.load(:rekindle_config_test)
+    assert project.targets.web.wasm_opt == Config.default_wasm_opt_args()
+    assert Config.Target.wasm_opt_enabled?(project.targets.web)
+    assert Config.web_uses_wasm_opt?(project)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [wasm_opt: [args: ["-Os", "--strip-debug"]]]]
+    )
+
+    assert {:ok, project} = Config.load(:rekindle_config_test)
+    assert project.targets.web.wasm_opt == ["-Os", "--strip-debug"]
+    assert Config.Target.wasm_opt_enabled?(project.targets.web)
+    assert Config.web_uses_wasm_opt?(project)
+  end
+
+  test "inherits and overrides wasm_opt on web workers" do
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [
+        web: [
+          wasm_opt: true,
+          workers: [
+            inherited: [],
+            custom: [wasm_opt: [args: ["-Os", "--strip-debug"]]],
+            disabled: [wasm_opt: false]
+          ]
+        ]
+      ]
+    )
+
+    assert {:ok, project} = Config.load(:rekindle_config_test)
+    workers = Map.new(project.targets.web.workers, &{&1.name, &1})
+
+    assert workers["inherited"].wasm_opt == Config.default_wasm_opt_args()
+    assert workers["custom"].wasm_opt == ["-Os", "--strip-debug"]
+    assert workers["disabled"].wasm_opt == false
+    assert Config.Target.wasm_opt_enabled?(project.targets.web)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [
+        web: [
+          wasm_opt: false,
+          workers: [
+            inherited: [],
+            enabled: [wasm_opt: true]
+          ]
+        ]
+      ]
+    )
+
+    assert {:ok, project} = Config.load(:rekindle_config_test)
+    workers = Map.new(project.targets.web.workers, &{&1.name, &1})
+
+    assert project.targets.web.wasm_opt == false
+    assert workers["inherited"].wasm_opt == false
+    assert workers["enabled"].wasm_opt == Config.default_wasm_opt_args()
+    assert Config.Target.wasm_opt_enabled?(project.targets.web)
+    assert Config.web_uses_wasm_opt?(project)
+  end
+
+  test "rejects wasm_opt on desktop and invalid wasm_opt values" do
+    for desktop_value <- [false, true, [args: ["-Oz"]]] do
+      Application.put_env(:rekindle_config_test, Rekindle,
+        plugin: Rekindle.Plugin.GPUI,
+        targets: [desktop: [wasm_opt: desktop_value]]
+      )
+
+      assert {:error, %Config.Error{kind: :desktop_wasm_opt}} =
+               Config.load(:rekindle_config_test)
+    end
+
+    for invalid <- [
+          :yes,
+          "-Oz",
+          [],
+          [args: []],
+          [args: [""]],
+          [args: ["   "]],
+          [args: ["\t\n"]],
+          [args: [:oz]],
+          [args: ["-Oz", "--"]],
+          [args: ["-Oz", "-o"]],
+          [args: ["-Oz", "--output"]],
+          [args: ["-Oz", "-o=out.wasm"]],
+          [args: ["-Oz", "--output=out.wasm"]]
+        ] do
+      Application.put_env(:rekindle_config_test, Rekindle,
+        plugin: Rekindle.Plugin.GPUI,
+        targets: [web: [wasm_opt: invalid]]
+      )
+
+      assert {:error, %Config.Error{kind: :invalid_wasm_opt}} =
+               Config.load(:rekindle_config_test)
+    end
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [wasm_opt: ["-Oz"]]]
+    )
+
+    assert {:error, %Config.Error{kind: :invalid_configuration}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [wasm_opt: [args: ["-Oz"], extra: true]]]
+    )
+
+    assert {:error, %Config.Error{kind: :unknown_key}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [wasm_opt: [args: ["-Oz"], args: ["-Os"]]]]
+    )
+
+    assert {:error, %Config.Error{kind: :duplicate_key}} =
+             Config.load(:rekindle_config_test)
+
+    Application.put_env(:rekindle_config_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [web: [workers: [storage: [wasm_opt: [args: ["--output=bad.wasm"]]]]]]
+    )
+
+    assert {:error, %Config.Error{kind: :invalid_wasm_opt}} =
+             Config.load(:rekindle_config_test)
+  end
+
   defp tmp_dir do
     path =
       Path.join(

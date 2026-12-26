@@ -26,6 +26,7 @@ defmodule Rekindle.Doctor do
       |> check_executable(:rustup, Toolchain.rustup_path(options))
       |> check_rust_targets(targets, options)
       |> check_wasm_bindgen(targets, options)
+      |> check_wasm_opt(project, targets, options)
       |> check_cargo(project, targets, options)
 
     finish(checks)
@@ -99,6 +100,28 @@ defmodule Rekindle.Doctor do
       end
 
     checks ++ [check]
+  end
+
+  defp check_wasm_opt(checks, project, targets, options) do
+    if :web in targets and Config.web_uses_wasm_opt?(project) do
+      version = Toolchain.wasm_opt_version()
+
+      check =
+        case Toolchain.resolve_wasm_opt(version, options) do
+          {:ok, path} ->
+            passed(:wasm_opt, "wasm-opt #{version} found at #{path}")
+
+          {:error, error} ->
+            failed(
+              :wasm_opt,
+              "#{Exception.message(error)}; run mix rekindle.setup web"
+            )
+        end
+
+      checks ++ [check]
+    else
+      checks
+    end
   end
 
   defp check_cargo(checks, project, targets, options) do

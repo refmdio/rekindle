@@ -69,8 +69,69 @@ defmodule Rekindle.ToolingTest do
   test "desktop selection does not install Web tooling", context do
     assert {:ok, checks} = Setup.run(:rekindle_tooling_test, :desktop, context.options)
     refute Enum.any?(checks, &(&1.name == :wasm_bindgen))
+    refute Enum.any?(checks, &(&1.name == :wasm_opt))
 
     refute File.exists?(Toolchain.wasm_bindgen_path("0.2.130", context.environment))
+    refute File.exists?(Toolchain.wasm_opt_path("134", context.environment))
+  end
+
+  test "setup and doctor skip wasm-opt when disabled and manage it when enabled on web or worker",
+       context do
+    assert {:ok, setup_checks} = Setup.run(:rekindle_tooling_test, :web, context.options)
+    refute Enum.any?(setup_checks, &(&1.name == :wasm_opt))
+
+    assert {:ok, doctor_checks} = Doctor.run(:rekindle_tooling_test, context.options)
+    refute Enum.any?(doctor_checks, &(&1.name == :wasm_opt))
+
+    tarball =
+      build_wasm_opt_tar_gz(context.root, "#!/bin/sh\necho 'wasm-opt version 134'\n")
+
+    digest = :crypto.hash(:sha256, tarball) |> Base.encode16(case: :lower)
+
+    wasm_opt_options =
+      context.options ++
+        [
+          platform: "x86_64-linux",
+          sha256: digest,
+          downloader: fn _url -> {:ok, tarball} end
+        ]
+
+    Application.put_env(:rekindle_tooling_test, Rekindle,
+      plugin: Rekindle.Plugin.GPUI,
+      targets: [
+        web: [
+          wasm_opt: false,
+          workers: [storage: [binary: "web", wasm_opt: true]]
+        ]
+      ]
+    )
+
+    assert {:error, missing_checks} = Doctor.run(:rekindle_tooling_test, context.options)
+    assert error?(missing_checks, :wasm_opt)
+    assert check!(missing_checks, :wasm_opt).message =~ "mix rekindle.setup web"
+
+    assert {:ok, first_setup} = Setup.run(:rekindle_tooling_test, :web, wasm_opt_options)
+    assert changed?(first_setup, :wasm_opt)
+
+    assert {:ok, second_setup} = Setup.run(:rekindle_tooling_test, :web, wasm_opt_options)
+    assert check!(second_setup, :wasm_opt).status == :ok
+
+    assert {:ok, healthy_doctor} = Doctor.run(:rekindle_tooling_test, context.options)
+    assert check!(healthy_doctor, :wasm_opt).status == :ok
+  end
+
+  defp build_wasm_opt_tar_gz(root, script) do
+    tar_path =
+      Path.join(root, "binaryen-#{System.unique_integer([:positive, :monotonic])}.tar.gz")
+
+    :ok =
+      :erl_tar.create(
+        String.to_charlist(tar_path),
+        [{~c"binaryen-version_134.a/bin/wasm-opt", script}],
+        [:compressed]
+      )
+
+    File.read!(tar_path)
   end
 
   test "setup reports missing executables and failed installation", context do

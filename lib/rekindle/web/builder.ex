@@ -2,6 +2,7 @@ defmodule Rekindle.Web.Builder do
   @moduledoc false
 
   alias Rekindle.Build.Result
+  alias Rekindle.Config.Target
   alias Rekindle.Publication
   alias Rekindle.Toolchain.Process
   alias Rekindle.Web.Error
@@ -25,7 +26,8 @@ defmodule Rekindle.Web.Builder do
     generation = generation()
     main_out = if target.workers == [], do: "app", else: "main"
 
-    with {:ok, cargo} <-
+    with {:ok, wasm_opt} <- resolve_wasm_opt(profile, target, options),
+         {:ok, cargo} <-
            Rekindle.Cargo.build(project, target, profile, cargo_options(options)),
          {:ok, wasm_bindgen} <-
            Rekindle.Toolchain.resolve_wasm_bindgen(
@@ -33,8 +35,16 @@ defmodule Rekindle.Web.Builder do
              toolchain_options(options)
            ),
          :ok <- bindgen(wasm_bindgen, cargo.artifact, temporary, main_out, options),
+         :ok <-
+           maybe_optimize_wasm(
+             profile,
+             wasm_opt,
+             Path.join(temporary, "#{main_out}_bg.wasm"),
+             target.wasm_opt,
+             options
+           ),
          {:ok, workers} <-
-           build_workers(project, target, profile, wasm_bindgen, temporary, options),
+           build_workers(project, target, profile, wasm_bindgen, wasm_opt, temporary, options),
          :ok <- write_wrapper(temporary, workers),
          :ok <- copy_public(project.client_root, temporary),
          :ok <- ensure_entry(temporary),
@@ -109,9 +119,90 @@ defmodule Rekindle.Web.Builder do
     end
   end
 
-  defp build_workers(project, target, profile, wasm_bindgen, temporary, options) do
+  defp resolve_wasm_opt(:release, target, options) do
+    if Target.wasm_opt_enabled?(target) do
+      Rekindle.Toolchain.resolve_wasm_opt(
+        Rekindle.Toolchain.wasm_opt_version(),
+        toolchain_options(options)
+      )
+    else
+      {:ok, nil}
+    end
+  end
+
+  defp resolve_wasm_opt(:dev, _target, _options), do: {:ok, nil}
+
+  defp maybe_optimize_wasm(:release, executable, wasm_path, args, options)
+       when is_binary(executable) and is_list(args) do
+    optimize_wasm(executable, wasm_path, args, options)
+  end
+
+  defp maybe_optimize_wasm(_profile, _executable, _wasm_path, _args, _options), do: :ok
+
+  defp optimize_wasm(executable, wasm_path, args, options) do
+    parent = Path.dirname(wasm_path)
+
+    with {:ok, temporary} <- Publication.temporary_file(parent, ".tmp-wasm-opt-") do
+      try do
+        case Process.run(executable, args ++ [wasm_path, "-o", temporary],
+               cd: parent,
+               timeout: Keyword.get(options, :timeout, :infinity),
+               output_limit: Keyword.get(options, :output_limit, 8_000_000),
+               env: Keyword.get(options, :process_env, [])
+             ) do
+          {:ok, %{status: 0}} ->
+            replace_optimized_wasm(temporary, wasm_path)
+
+          {:error, :output_limit} ->
+            error(:output_limit, "wasm-opt output exceeded the limit")
+
+          {:ok, result} ->
+            error(:wasm_opt, "wasm-opt failed with status #{result.status}",
+              output: result.output
+            )
+
+          {:error, :timeout} ->
+            error(:timeout, "wasm-opt timed out")
+
+          {:error, {:start, reason}} ->
+            error(:start_failed, "wasm-opt could not start: #{Exception.message(reason)}")
+
+          {:error, {:invalid_option, option}} ->
+            error(:invalid_option, "invalid wasm-opt process option: #{option}")
+        end
+      after
+        File.rm(temporary)
+      end
+    else
+      {:error, reason} -> file_error(:wasm_opt, wasm_path, reason)
+    end
+  end
+
+  defp replace_optimized_wasm(temporary, wasm_path) do
+    case File.stat(temporary) do
+      {:ok, %{type: :regular, size: size}} when size > 0 ->
+        case File.rename(temporary, wasm_path) do
+          :ok -> :ok
+          {:error, reason} -> file_error(:wasm_opt, wasm_path, reason)
+        end
+
+      _ ->
+        error(:wasm_opt, "wasm-opt did not produce an optimized WebAssembly file")
+    end
+  end
+
+  defp build_workers(project, target, profile, wasm_bindgen, wasm_opt, temporary, options) do
     Enum.reduce_while(target.workers, {:ok, []}, fn worker, {:ok, workers} ->
-      case build_worker(project, target, profile, worker, wasm_bindgen, temporary, options) do
+      case build_worker(
+             project,
+             target,
+             profile,
+             worker,
+             wasm_bindgen,
+             wasm_opt,
+             temporary,
+             options
+           ) do
         {:ok, worker_result} -> {:cont, {:ok, [worker_result | workers]}}
         {:error, error} -> {:halt, {:error, error}}
       end
@@ -122,13 +213,21 @@ defmodule Rekindle.Web.Builder do
     end
   end
 
-  defp build_worker(project, target, profile, worker, wasm_bindgen, temporary, options) do
+  defp build_worker(project, target, profile, worker, wasm_bindgen, wasm_opt, temporary, options) do
     directory = Path.join([temporary, "workers", worker.name])
 
     with {:ok, cargo} <-
            Rekindle.Cargo.build_worker(project, target, worker, profile, cargo_options(options)),
          :ok <- create_worker_directory(directory),
          :ok <- bindgen(wasm_bindgen, cargo.artifact, directory, "bindings", options),
+         :ok <-
+           maybe_optimize_wasm(
+             profile,
+             wasm_opt,
+             Path.join(directory, "bindings_bg.wasm"),
+             worker.wasm_opt,
+             options
+           ),
          :ok <- write_worker_entry(directory),
          :ok <- ensure_worker(directory) do
       {:ok,
@@ -307,9 +406,11 @@ defmodule Rekindle.Web.Builder do
          {:ok, temporary} <- Publication.temporary_file(namespace, ".tmp-entry-") do
       try do
         with :ok <- File.write(temporary, selector),
-             :ok <- File.rename(temporary, destination) do
+             :ok <- File.rename(temporary, destination),
+             :ok <- remove_stale_sidecars(destination) do
           :ok
         else
+          {:error, %Error{} = error} -> {:error, error}
           {:error, reason} -> file_error(:selector_write, destination, reason)
         end
       after
@@ -318,6 +419,18 @@ defmodule Rekindle.Web.Builder do
     else
       {:error, reason} -> file_error(:selector_write, destination, reason)
     end
+  end
+
+  defp remove_stale_sidecars(destination) do
+    Enum.reduce_while([".gz", ".br"], :ok, fn suffix, :ok ->
+      path = destination <> suffix
+
+      case File.rm(path) do
+        :ok -> {:cont, :ok}
+        {:error, :enoent} -> {:cont, :ok}
+        {:error, reason} -> {:halt, file_error(:selector_write, path, reason)}
+      end
+    end)
   end
 
   defp finish(project, %Result{profile: :release, metadata: metadata} = result, _options) do
@@ -393,7 +506,7 @@ defmodule Rekindle.Web.Builder do
         :process_env
       ])
 
-  defp toolchain_options(options), do: Keyword.take(options, [:timeout, :env])
+  defp toolchain_options(options), do: Keyword.take(options, [:timeout, :env, :wasm_opt])
 
   defp file_error(kind, path, reason),
     do: error(kind, "cannot update #{path}: #{:file.format_error(reason)}")

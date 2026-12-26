@@ -7,11 +7,23 @@ defmodule Rekindle.Config do
 
   @target_names [:web, :desktop]
   @config_keys [:plugin, :targets, :public_dir, :client_path]
-  @target_keys [:package, :binary, :features, :profiles, :workers]
-  @worker_keys [:package, :binary, :features]
+  @target_keys [:package, :binary, :features, :profiles, :workers, :wasm_opt]
+  @worker_keys [:package, :binary, :features, :wasm_opt]
   @profile_names [:dev, :release]
   @application_config_key :"Elixir.Rekindle"
   @default_client_path "crates/app"
+  @default_wasm_opt_args [
+    "-Oz",
+    "--enable-bulk-memory",
+    "--enable-nontrapping-float-to-int",
+    "--enable-sign-ext",
+    "--enable-mutable-globals",
+    "--enable-simd",
+    "--enable-reference-types",
+    "--enable-multivalue",
+    "--strip-debug",
+    "--strip-producers"
+  ]
 
   @enforce_keys [:otp_app, :root, :client_path, :client_root, :plugin, :targets, :public_dir]
   defstruct [:otp_app, :root, :client_path, :client_root, :plugin, :targets, :public_dir]
@@ -48,6 +60,17 @@ defmodule Rekindle.Config do
   @doc "Returns the client path used when `:client_path` is not configured."
   @spec default_client_path() :: Path.t()
   def default_client_path, do: @default_client_path
+
+  @doc "Returns the default `wasm-opt` arguments used when `wasm_opt: true` is configured."
+  @spec default_wasm_opt_args() :: [String.t()]
+  def default_wasm_opt_args, do: @default_wasm_opt_args
+
+  @doc false
+  @spec web_uses_wasm_opt?(t()) :: boolean()
+  def web_uses_wasm_opt?(%__MODULE__{targets: %{web: %Target{} = target}}),
+    do: Target.wasm_opt_enabled?(target)
+
+  def web_uses_wasm_opt?(%__MODULE__{}), do: false
 
   @doc false
   @spec validate(keyword()) :: :ok | {:error, Error.t()}
@@ -171,7 +194,8 @@ defmodule Rekindle.Config do
          {:ok, binary} <- optional_string(config, :binary, name),
          {:ok, features} <- features(config, name),
          {:ok, profiles} <- profiles(config, name),
-         {:ok, workers} <- workers(config, name) do
+         {:ok, wasm_opt} <- wasm_opt(config, name),
+         {:ok, workers} <- workers(config, name, wasm_opt) do
       {:ok,
        %Target{
          name: name,
@@ -180,12 +204,79 @@ defmodule Rekindle.Config do
          binary: binary,
          features: features,
          profiles: profiles,
-         workers: workers
+         workers: workers,
+         wasm_opt: wasm_opt
        }}
     end
   end
 
-  defp workers(config, :desktop) do
+  defp wasm_opt(config, :desktop) do
+    if Keyword.has_key?(config, :wasm_opt) do
+      error(:desktop_wasm_opt, "wasm_opt is only supported for the :web target")
+    else
+      {:ok, false}
+    end
+  end
+
+  defp wasm_opt(config, :web) do
+    case Keyword.fetch(config, :wasm_opt) do
+      :error -> {:ok, false}
+      {:ok, value} -> parse_wasm_opt(value, "web")
+    end
+  end
+
+  defp parse_wasm_opt(false, _label), do: {:ok, false}
+  defp parse_wasm_opt(true, _label), do: {:ok, @default_wasm_opt_args}
+
+  defp parse_wasm_opt(value, label) when is_list(value) do
+    with :ok <- keyword(value, "#{label} :wasm_opt"),
+         :ok <- unique_keys(value, "#{label} :wasm_opt"),
+         :ok <- known_keys(value, [:args], "#{label} :wasm_opt"),
+         {:ok, args} <- fetch_wasm_opt_args(value, label) do
+      {:ok, args}
+    end
+  end
+
+  defp parse_wasm_opt(value, label) do
+    error(
+      :invalid_wasm_opt,
+      "expected #{label} :wasm_opt to be a boolean or [args: [...]], got: #{inspect(value)}"
+    )
+  end
+
+  defp fetch_wasm_opt_args(config, label) do
+    case Keyword.fetch(config, :args) do
+      {:ok, [_ | _] = args} ->
+        cond do
+          not Enum.all?(args, &(is_binary(&1) and String.trim(&1) != "")) ->
+            error(
+              :invalid_wasm_opt,
+              "expected #{label} :wasm_opt :args to be a non-empty list of non-empty strings"
+            )
+
+          Enum.any?(args, &reserved_wasm_opt_arg?/1) ->
+            error(
+              :invalid_wasm_opt,
+              "#{label} :wasm_opt :args must not specify output flags (-o, --output) or --"
+            )
+
+          true ->
+            {:ok, args}
+        end
+
+      _ ->
+        error(
+          :invalid_wasm_opt,
+          "expected #{label} :wasm_opt :args to be a non-empty list of non-empty strings"
+        )
+    end
+  end
+
+  defp reserved_wasm_opt_arg?(arg) do
+    arg in ["-o", "--output", "--"] or String.starts_with?(arg, ["-o=", "--output="])
+  end
+
+  defp workers(config, :desktop, _wasm_opt) do
     if Keyword.has_key?(config, :workers) do
       error(:desktop_workers, "auxiliary workers are only supported for the :web target")
     else
@@ -193,7 +284,7 @@ defmodule Rekindle.Config do
     end
   end
 
-  defp workers(config, :web) do
+  defp workers(config, :web, parent_wasm_opt) do
     case Keyword.get(config, :workers, []) do
       [] ->
         {:ok, []}
@@ -202,7 +293,7 @@ defmodule Rekindle.Config do
         with :ok <- keyword(value, "web :workers"),
              :ok <- unique_keys(value, "web :workers") do
           Enum.reduce_while(value, {:ok, []}, fn {name, worker_config}, {:ok, workers} ->
-            case worker(name, worker_config, :web) do
+            case worker(name, worker_config, :web, parent_wasm_opt) do
               {:ok, worker} -> {:cont, {:ok, [worker | workers]}}
               {:error, error} -> {:halt, {:error, error}}
             end
@@ -215,21 +306,30 @@ defmodule Rekindle.Config do
     end
   end
 
-  defp worker(name, config, target) do
+  defp worker(name, config, target, parent_wasm_opt) do
     with {:ok, name} <- worker_name(name, target),
          :ok <- keyword(config, "#{target} worker #{inspect(name)}"),
          :ok <- unique_keys(config, "#{target} worker #{inspect(name)}"),
          :ok <- known_keys(config, @worker_keys, "#{target} worker #{inspect(name)}"),
          {:ok, package} <- optional_string(config, :package, "#{target} worker #{inspect(name)}"),
          {:ok, binary} <- optional_string(config, :binary, "#{target} worker #{inspect(name)}"),
-         {:ok, features} <- worker_features(config, target, name) do
+         {:ok, features} <- worker_features(config, target, name),
+         {:ok, wasm_opt} <- worker_wasm_opt(config, target, name, parent_wasm_opt) do
       {:ok,
        %Worker{
          name: name,
          package: package,
          binary: binary,
-         features: features
+         features: features,
+         wasm_opt: wasm_opt
        }}
+    end
+  end
+
+  defp worker_wasm_opt(config, target, name, inherited) do
+    case Keyword.fetch(config, :wasm_opt) do
+      :error -> {:ok, inherited}
+      {:ok, value} -> parse_wasm_opt(value, "#{target} worker #{inspect(name)}")
     end
   end
 

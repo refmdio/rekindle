@@ -25,7 +25,10 @@ mix rekindle.build desktop --release
 
 See [Web Target](../features/web-target.md) and
 [Desktop Target](../features/desktop-target.md) for their output layouts and
-runtime requirements.
+runtime requirements. When `:wasm_opt` is enabled on the `:web` target or its
+workers, release builds optimize the generated `.wasm` artifacts with the
+pinned `wasm-opt` binary after `wasm-bindgen` completes (install it with
+`mix rekindle.setup web`).
 
 ## Programmatic builds
 

@@ -156,6 +156,327 @@ defmodule Rekindle.ToolchainTest do
     refute File.exists?(Toolchain.wasm_bindgen_path("0.2.126", environment))
   end
 
+  test "resolves wasm-opt in the versioned cache or explicit override" do
+    home = tmp_dir()
+    environment = %{"XDG_CACHE_HOME" => Path.join(home, "cache"), "HOME" => home}
+    cached = Toolchain.wasm_opt_path("134", environment)
+
+    assert cached ==
+             Path.join([home, "cache", "rekindle", "tools", "binaryen", "134", "bin", "wasm-opt"])
+
+    assert {:error, %Toolchain.Error{kind: :missing_wasm_opt}} =
+             Toolchain.resolve_wasm_opt("134", env: environment)
+
+    write_executable(cached, "#!/bin/sh\necho 'wasm-opt version 134'\n")
+    assert {:ok, ^cached} = Toolchain.resolve_wasm_opt("134", env: environment)
+
+    override = Path.join(home, "custom-wasm-opt")
+    write_executable(override, "#!/bin/sh\necho 'wasm-opt version 134 (custom)'\n")
+
+    assert {:ok, ^override} =
+             Toolchain.resolve_wasm_opt("134", env: environment, wasm_opt: override)
+  end
+
+  test "rejects mismatched or failing wasm-opt executables" do
+    home = tmp_dir()
+    environment = %{"HOME" => home}
+    cached = Toolchain.wasm_opt_path("134", environment)
+
+    write_executable(cached, "#!/bin/sh\necho 'wasm-opt version 133'\n")
+
+    assert {:error, %Toolchain.Error{kind: :version_mismatch}} =
+             Toolchain.resolve_wasm_opt("134", env: environment)
+
+    write_executable(cached, "#!/bin/sh\necho 'wasm-opt version 1340'\n")
+
+    assert {:error, %Toolchain.Error{kind: :version_mismatch}} =
+             Toolchain.resolve_wasm_opt("134", env: environment)
+
+    write_executable(cached, "#!/bin/sh\nexit 12\n")
+
+    assert {:error, %Toolchain.Error{kind: :version_check_failed}} =
+             Toolchain.resolve_wasm_opt("134", env: environment)
+  end
+
+  test "installs wasm-opt from a verified tarball and verifies the binary" do
+    home = tmp_dir()
+    environment = %{"XDG_CACHE_HOME" => Path.join(home, "cache"), "HOME" => home}
+
+    tarball =
+      build_tar_gz([
+        {"binaryen-version_134.a/bin/wasm-opt", "#!/bin/sh\necho 'wasm-opt version 134'\n"},
+        {"binaryen-version_134.a/lib/libbinaryen.so.1", "shared-lib-so"},
+        {"binaryen-version_134.a/lib/libbinaryen.dylib", "shared-lib-dylib"},
+        {"binaryen-version_134.a/lib/libbinaryen.a", "unused-static-archive"},
+        {"binaryen-version_134.a/bin/wasm-as", "ignored-binary"}
+      ])
+
+    digest = sha256(tarball)
+    test_pid = self()
+
+    assert {:ok, path} =
+             Toolchain.install_wasm_opt("134",
+               env: environment,
+               cd: home,
+               platform: "x86_64-linux",
+               sha256: digest,
+               downloader: fn url ->
+                 send(test_pid, {:downloaded, url})
+                 {:ok, tarball}
+               end
+             )
+
+    assert_received {:downloaded,
+                     "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz"}
+
+    assert path == Toolchain.wasm_opt_path("134", environment)
+    assert File.regular?(path)
+    root = path |> Path.dirname() |> Path.dirname()
+    so_path = Path.join(root, "lib/libbinaryen.so.1")
+    dylib_path = Path.join(root, "lib/libbinaryen.dylib")
+    assert File.read!(so_path) == "shared-lib-so"
+    assert File.read!(dylib_path) == "shared-lib-dylib"
+    assert Bitwise.band(File.stat!(so_path).mode, 0o777) == 0o755
+    assert Bitwise.band(File.stat!(dylib_path).mode, 0o777) == 0o755
+    refute File.exists?(Path.join(root, "lib/libbinaryen.a"))
+    refute File.exists?(Path.join(root, "bin/wasm-as"))
+    assert Path.wildcard(Path.join(root, ".tmp-binaryen-archive-*")) == []
+  end
+
+  test "streams wasm-opt downloads over HTTP, follows redirects, and enforces size caps" do
+    home = tmp_dir()
+    environment = %{"XDG_CACHE_HOME" => Path.join(home, "cache"), "HOME" => home}
+
+    tarball =
+      build_tar_gz([
+        {"binaryen-version_134.a/bin/wasm-opt", "#!/bin/sh\necho 'wasm-opt version 134'\n"}
+      ])
+
+    digest = sha256(tarball)
+
+    {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
+    {:ok, port} = :inet.port(listen)
+    on_exit(fn -> :gen_tcp.close(listen) end)
+
+    server =
+      spawn_link(fn ->
+        # 1) Redirect to /archive.tar.gz
+        {:ok, s1} = :gen_tcp.accept(listen)
+        {:ok, _req1} = :gen_tcp.recv(s1, 0)
+
+        :gen_tcp.send(
+          s1,
+          "HTTP/1.1 302 Found\r\nLocation: /archive.tar.gz\r\nContent-Length: 0\r\n\r\n"
+        )
+
+        :gen_tcp.close(s1)
+
+        # 2) Stream the valid tarball
+        {:ok, s2} = :gen_tcp.accept(listen)
+        {:ok, _req2} = :gen_tcp.recv(s2, 0)
+
+        :gen_tcp.send(
+          s2,
+          "HTTP/1.1 200 OK\r\nContent-Length: #{byte_size(tarball)}\r\n\r\n" <> tarball
+        )
+
+        :gen_tcp.close(s2)
+
+        # 3) Oversized response via Content-Length
+        {:ok, s3} = :gen_tcp.accept(listen)
+        {:ok, _req3} = :gen_tcp.recv(s3, 0)
+
+        :gen_tcp.send(
+          s3,
+          "HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n" <> :binary.copy("x", 64)
+        )
+
+        :gen_tcp.close(s3)
+
+        # 4) Oversized chunked response without Content-Length
+        {:ok, s4} = :gen_tcp.accept(listen)
+        {:ok, _req4} = :gen_tcp.recv(s4, 0)
+
+        :gen_tcp.send(
+          s4,
+          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n40\r\n" <>
+            :binary.copy("y", 64) <> "\r\n0\r\n\r\n"
+        )
+
+        :gen_tcp.close(s4)
+      end)
+
+    server_ref = Process.monitor(server)
+
+    assert {:ok, path} =
+             Toolchain.install_wasm_opt("134",
+               env: environment,
+               cd: home,
+               platform: "x86_64-linux",
+               sha256: digest,
+               download_url: "http://127.0.0.1:#{port}/redirect"
+             )
+
+    assert File.regular?(path)
+    root = path |> Path.dirname() |> Path.dirname()
+    assert Path.wildcard(Path.join(root, ".tmp-binaryen-archive-*")) == []
+
+    oversize_env = %{"XDG_CACHE_HOME" => Path.join(home, "cache-oversize"), "HOME" => home}
+
+    assert {:error, %Toolchain.Error{kind: :download_failed}} =
+             Toolchain.install_wasm_opt("134",
+               env: oversize_env,
+               cd: home,
+               platform: "x86_64-linux",
+               sha256: digest,
+               max_download_bytes: 32,
+               download_url: "http://127.0.0.1:#{port}/too-big-header"
+             )
+
+    oversize_root =
+      Toolchain.wasm_opt_path("134", oversize_env) |> Path.dirname() |> Path.dirname()
+
+    assert Path.wildcard(Path.join(oversize_root, ".tmp-binaryen-archive-*")) == []
+
+    assert {:error, %Toolchain.Error{kind: :download_failed}} =
+             Toolchain.install_wasm_opt("134",
+               env: oversize_env,
+               cd: home,
+               platform: "x86_64-linux",
+               sha256: digest,
+               max_download_bytes: 32,
+               download_url: "http://127.0.0.1:#{port}/too-big-chunked"
+             )
+
+    assert Path.wildcard(Path.join(oversize_root, ".tmp-binaryen-archive-*")) == []
+    refute File.exists?(Toolchain.wasm_opt_path("134", oversize_env))
+
+    assert_receive {:DOWN, ^server_ref, :process, ^server, :normal}, 2_000
+    refute_received {:http, _}
+  end
+
+  test "enforces case-insensitive HTTPS redirect protection" do
+    assert {:error, %Toolchain.Error{kind: :download_failed}} =
+             Toolchain.resolve_redirect_url(
+               "HTTPS://github.com/WebAssembly/binaryen/releases/download/version_134.a/a.tar.gz",
+               "http://example.com/a.tar.gz"
+             )
+
+    assert {:ok, "https://objects.githubusercontent.com/a.tar.gz"} =
+             Toolchain.resolve_redirect_url(
+               "HTTPS://github.com/WebAssembly/binaryen/releases/download/version_134.a/a.tar.gz",
+               "HTTPS://objects.githubusercontent.com/a.tar.gz"
+             )
+  end
+
+  test "detects Windows WOW64 host architecture via PROCESSOR_ARCHITEW6432 fallback" do
+    assert {:ok, "x86_64-windows"} =
+             Toolchain.detect_binaryen_platform(
+               {:win32, :nt},
+               "win32",
+               %{"PROCESSOR_ARCHITECTURE" => "x86", "PROCESSOR_ARCHITEW6432" => "AMD64"}
+             )
+
+    assert {:ok, "arm64-windows"} =
+             Toolchain.detect_binaryen_platform(
+               {:win32, :nt},
+               "win32",
+               %{"PROCESSOR_ARCHITECTURE" => "x86", "PROCESSOR_ARCHITEW6432" => "ARM64"}
+             )
+
+    assert {:error, %Toolchain.Error{kind: :unsupported_platform}} =
+             Toolchain.detect_binaryen_platform(
+               {:win32, :nt},
+               "win32",
+               %{"PROCESSOR_ARCHITECTURE" => "x86"}
+             )
+  end
+
+  test "rejects wasm-opt installation on checksum mismatch, unsafe archive, or unsupported platform" do
+    home = tmp_dir()
+    environment = %{"HOME" => home}
+
+    tarball =
+      build_tar_gz([
+        {"binaryen-version_134.a/bin/wasm-opt", "#!/bin/sh\necho 'wasm-opt version 134'\n"}
+      ])
+
+    assert {:error, %Toolchain.Error{kind: :checksum_mismatch}} =
+             Toolchain.install_wasm_opt("134",
+               env: environment,
+               cd: home,
+               platform: "x86_64-linux",
+               downloader: fn _url -> {:ok, tarball} end
+             )
+
+    refute File.exists?(Toolchain.wasm_opt_path("134", environment))
+
+    assert {:error, %Toolchain.Error{kind: :unsupported_platform}} =
+             Toolchain.install_wasm_opt("134",
+               env: environment,
+               cd: home,
+               platform: "riscv64-linux",
+               downloader: fn _url ->
+                 flunk("downloader should not run for unsupported platform")
+               end
+             )
+
+    traversal_tarball =
+      build_tar_gz([
+        {"../escape", "evil"},
+        {"binaryen-version_134.a/bin/wasm-opt", "#!/bin/sh\necho 'wasm-opt version 134'\n"}
+      ])
+
+    assert {:error, %Toolchain.Error{kind: :invalid_archive}} =
+             Toolchain.install_wasm_opt("134",
+               env: environment,
+               cd: home,
+               platform: "x86_64-linux",
+               sha256: sha256(traversal_tarball),
+               downloader: fn _url -> {:ok, traversal_tarball} end
+             )
+
+    refute File.exists?(Toolchain.wasm_opt_path("134", environment))
+
+    wrong_version_tarball =
+      build_tar_gz([
+        {"binaryen-version_134.a/bin/wasm-opt", "#!/bin/sh\necho 'wasm-opt version 133'\n"}
+      ])
+
+    assert {:error, %Toolchain.Error{kind: :version_mismatch}} =
+             Toolchain.install_wasm_opt("134",
+               env: environment,
+               cd: home,
+               platform: "x86_64-linux",
+               sha256: sha256(wrong_version_tarball),
+               downloader: fn _url -> {:ok, wrong_version_tarball} end
+             )
+
+    refute File.exists?(Toolchain.wasm_opt_path("134", environment))
+  end
+
+  defp build_tar_gz(entries) do
+    tar_path =
+      Path.join(
+        System.tmp_dir!(),
+        "rekindle-tar-#{System.unique_integer([:positive, :monotonic])}.tar.gz"
+      )
+
+    on_exit(fn -> File.rm(tar_path) end)
+
+    tar_entries =
+      Enum.map(entries, fn {name, content} ->
+        {String.to_charlist(name), content}
+      end)
+
+    :ok = :erl_tar.create(String.to_charlist(tar_path), tar_entries, [:compressed])
+    File.read!(tar_path)
+  end
+
+  defp sha256(bytes) do
+    :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
+  end
+
   defp install_fixture(version, environment) do
     path = Toolchain.wasm_bindgen_path(version, environment)
     write_executable(path, "#!/bin/sh\necho 'wasm-bindgen #{version}'\n")
