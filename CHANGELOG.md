@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.1.17 - 2026-12-26
+
+- Add optional `:wasm_opt` release optimization for `:web` targets and
+  auxiliary workers, managed by `mix rekindle.setup` and `mix rekindle.doctor`
+  with pinned Binaryen `version_134.a` SHA-256 verification.
+- Clean up stale `entry.js.gz` and `entry.js.br` sidecars when publishing a new
+  Web release generation.
+
 ## 0.1.16 - 2026-12-04
 
 - Select the package at `:client_path` when a target does not configure
