@@ -6,7 +6,7 @@
 
 - Ensure Mix restores pruned `:inets`, `:public_key`, and `:ssl` application
   code paths before downloading Binaryen `wasm-opt` during `mix rekindle.setup`.
-- Handle `timeout: :infinity` cleanly in `Rekindle.Toolchain.install_wasm_opt/2`.
+- Handle `timeout: :infinity` cleanly during `wasm-opt` downloads.
 
 ## 0.1.17 - 2026-12-26
 
