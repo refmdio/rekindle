@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.18 - 2026-12-26
+
+- Ensure Mix restores pruned `:inets`, `:public_key`, and `:ssl` application
+  code paths before downloading Binaryen `wasm-opt` during `mix rekindle.setup`.
+- Handle `timeout: :infinity` cleanly in `Rekindle.Toolchain.install_wasm_opt/2`.
+
 ## 0.1.17 - 2026-12-26
 
 - Add optional `:wasm_opt` release optimization for `:web` targets and
