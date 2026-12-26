@@ -534,15 +534,17 @@ defmodule Rekindle.Toolchain do
 
   defp http_get_to_file(url, destination, timeout, max_bytes, max_redirects) do
     with {:ok, _apps} <- ensure_http_started() do
+      connect_timeout = if(timeout == :infinity, do: 30_000, else: min(timeout, 30_000))
+
       http_options =
         [
           timeout: timeout,
-          connect_timeout: min(timeout, 30_000),
+          connect_timeout: connect_timeout,
           autoredirect: false
         ] ++ if(https_url?(url), do: [ssl: ssl_options()], else: [])
 
       request = {String.to_charlist(url), [{~c"user-agent", ~c"rekindle"}]}
-      deadline = System.monotonic_time(:millisecond) + timeout
+      deadline = compute_deadline(timeout)
 
       case :httpc.request(:get, request, http_options, stream: {:self, :once}, sync: false) do
         {:ok, request_id} ->
@@ -699,6 +701,11 @@ defmodule Rekindle.Toolchain do
     end
   end
 
+  defp compute_deadline(:infinity), do: :infinity
+  defp compute_deadline(timeout), do: System.monotonic_time(:millisecond) + timeout
+
+  defp remaining_ms(:infinity), do: :infinity
+
   defp remaining_ms(deadline) do
     max(deadline - System.monotonic_time(:millisecond), 0)
   end
@@ -717,12 +724,27 @@ defmodule Rekindle.Toolchain do
   end
 
   defp ensure_http_started do
-    with {:ok, _} <- Application.ensure_all_started(:inets),
+    with :ok <- ensure_mix_applications([:inets, :public_key, :ssl]),
+         {:ok, _} <- Application.ensure_all_started(:inets),
+         {:ok, _} <- Application.ensure_all_started(:public_key),
          {:ok, _} <- Application.ensure_all_started(:ssl) do
       {:ok, :started}
     else
       {:error, reason} ->
         error(:download_failed, "could not start HTTP client applications: #{inspect(reason)}")
+    end
+  end
+
+  defp ensure_mix_applications(apps) do
+    if Code.ensure_loaded?(Mix) and function_exported?(Mix, :ensure_application!, 1) do
+      try do
+        Enum.each(apps, &Mix.ensure_application!/1)
+        :ok
+      rescue
+        error -> {:error, error}
+      end
+    else
+      :ok
     end
   end
 
