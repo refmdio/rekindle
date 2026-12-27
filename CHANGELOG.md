@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.1.19 - 2026-12-28
+
+- Update `wasm-bindgen` to `0.2.131`, GPUI Kit to `1.1.0`, and `eframe` /
+  `egui_kittest` to `0.38.1` across the built-in plugins and generated Cargo
+  lockfiles.
+- Update the GPUI template and example for `gpui-kit` `1.1.0`'s asynchronous
+  `open_window` task return type.
+- Require `plug ~> 1.21` and update Mix dependencies.
+
 ## 0.1.18 - 2026-12-26
 
 - Ensure Mix restores pruned `:inets`, `:public_key`, and `:ssl` application
