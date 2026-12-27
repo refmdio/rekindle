@@ -352,7 +352,7 @@ defmodule Rekindle.BuildTest do
     cargo = Path.join(root, "fake-web-cargo")
     cargo_trace = Path.join(root, "cargo-trace")
     wasm_opt_trace = Path.join(root, "wasm-opt-trace")
-    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.130", env)
+    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.131", env)
     File.mkdir_p!(Path.dirname(wasm_bindgen))
 
     package_id = "fixture_ui 0.1.0"
@@ -421,7 +421,7 @@ defmodule Rekindle.BuildTest do
       """
       #!/bin/sh
       if [ "$1" = "--version" ]; then
-        echo "wasm-bindgen 0.2.130"
+        echo "wasm-bindgen 0.2.131"
         exit 0
       fi
       out_name=""

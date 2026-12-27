@@ -109,7 +109,7 @@ defmodule Rekindle.ReleaseTest do
     cache = Path.join(root, "cache")
     cargo = Path.join(bin, "cargo")
     rustc = Path.join(bin, "rustc")
-    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.130", %{"XDG_CACHE_HOME" => cache})
+    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.131", %{"XDG_CACHE_HOME" => cache})
     package_id = "release_client 0.1.0"
     web_artifact = Path.join(root, "crates/app/target/wasm32-unknown-unknown/release/web.wasm")
     desktop_artifact = Path.join(root, "crates/app/target/#{target}/release/desktop")
@@ -214,7 +214,7 @@ defmodule Rekindle.ReleaseTest do
       """
       #!/bin/sh
       if [ "$1" = "--version" ]; then
-        printf 'wasm-bindgen 0.2.130\\n'
+        printf 'wasm-bindgen 0.2.131\\n'
         exit 0
       fi
       while [ "$#" -gt 0 ]; do

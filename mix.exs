@@ -34,11 +34,11 @@ defmodule Rekindle.MixProject do
       {:jason, "~> 1.4"},
       {:mime, "~> 2.0"},
       {:muontrap, "~> 1.8 or ~> 2.0"},
-      {:plug, "~> 1.20"},
+      {:plug, "~> 1.21"},
       {:websock_adapter, "~> 0.7"},
       {:igniter, "~> 0.9", optional: true},
-      {:bandit, "~> 1.15", only: :test},
-      {:phoenix, "~> 1.8", only: :test},
+      {:bandit, "~> 1.16", only: :test},
+      {:phoenix, "~> 1.8.19", only: :test},
       {:ex_doc, "~> 0.40.5", only: :dev, runtime: false}
     ]
   end

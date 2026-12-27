@@ -61,9 +61,9 @@ defmodule Rekindle.ToolingTest do
     assert_trace_cwds(context.root, "wasm-bindgen", context.root)
 
     assert {:ok, path} =
-             Toolchain.resolve_wasm_bindgen("0.2.130", env: context.environment, cd: context.root)
+             Toolchain.resolve_wasm_bindgen("0.2.131", env: context.environment, cd: context.root)
 
-    assert path =~ "/cache/rekindle/tools/wasm-bindgen/0.2.130/"
+    assert path =~ "/cache/rekindle/tools/wasm-bindgen/0.2.131/"
   end
 
   test "desktop selection does not install Web tooling", context do
@@ -71,7 +71,7 @@ defmodule Rekindle.ToolingTest do
     refute Enum.any?(checks, &(&1.name == :wasm_bindgen))
     refute Enum.any?(checks, &(&1.name == :wasm_opt))
 
-    refute File.exists?(Toolchain.wasm_bindgen_path("0.2.130", context.environment))
+    refute File.exists?(Toolchain.wasm_bindgen_path("0.2.131", context.environment))
     refute File.exists?(Toolchain.wasm_opt_path("134", context.environment))
   end
 
@@ -439,7 +439,7 @@ defmodule Rekindle.ToolingTest do
           cat > "$install_root/bin/wasm-bindgen" <<'REKINDLE_TOOL'
           #!/bin/sh
           printf '%s\\n' "$PWD" >> "#{wasm_bindgen_trace}"
-          echo "wasm-bindgen 0.2.130"
+          echo "wasm-bindgen 0.2.131"
           REKINDLE_TOOL
           chmod +x "$install_root/bin/wasm-bindgen"
           exit 0

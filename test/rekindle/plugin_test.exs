@@ -312,7 +312,7 @@ defmodule Rekindle.PluginTest do
 
   defp assert_framework_entrypoints(:gpui, files, _root) do
     assert files["Cargo.toml"] =~
-             ~s(gpui-kit = { version = "0.12.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] })
+             ~s(gpui-kit = { version = "1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] })
 
     assert files["Cargo.toml"] =~ ~s(features = ["gpui-fast", "test-support"])
     assert files["src/bin/web.rs"] =~ "use std::cell::OnceCell;"
@@ -338,7 +338,7 @@ defmodule Rekindle.PluginTest do
     assert files["src/app.rs"] =~ ~S|ui.heading("eframe template");|
     assert files["src/app.rs"] =~ ~S|ui.text_edit_singleline(&mut self.label)|
     assert files["src/app.rs"] =~ "egui::Slider::new"
-    assert files["Cargo.toml"] =~ ~s(egui_kittest = { version = "=0.38.0")
+    assert files["Cargo.toml"] =~ ~s(egui_kittest = { version = "=0.38.1")
     assert files["src/app.rs"] =~ "Harness::new_eframe"
   end
 
