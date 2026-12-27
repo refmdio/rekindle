@@ -4,7 +4,7 @@ defmodule Rekindle.Toolchain do
   alias Rekindle.Publication
   alias Rekindle.Toolchain.{Error, Process}
 
-  @wasm_bindgen_version "0.2.130"
+  @wasm_bindgen_version "0.2.131"
   @wasm_opt_version "134"
   @binaryen_tag "version_134.a"
   @binaryen_release_base "https://github.com/WebAssembly/binaryen/releases/download/#{@binaryen_tag}"

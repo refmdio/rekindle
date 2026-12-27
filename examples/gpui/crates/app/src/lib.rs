@@ -148,7 +148,7 @@ pub fn open(cx: &mut App) {
         cx,
         |_, cx| cx.new(|_| Example { count: 0 }),
     )
-    .expect("failed to open the application window");
+    .detach_and_log_err(cx);
 
     cx.activate(true);
 }

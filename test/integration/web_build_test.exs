@@ -286,7 +286,7 @@ defmodule Rekindle.WebBuildTest do
     }
 
     cargo = Path.join(root, "fake-cargo")
-    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.130", env)
+    wasm_bindgen = Rekindle.Toolchain.wasm_bindgen_path("0.2.131", env)
     File.mkdir_p!(Path.dirname(wasm_bindgen))
     package_id = "fixture_ui 0.1.0"
     artifact = Path.join(root, "crates/app/target/wasm32-unknown-unknown/debug/web.wasm")
@@ -371,7 +371,7 @@ defmodule Rekindle.WebBuildTest do
     write_executable(wasm_bindgen, """
     #!/bin/sh
     if [ "$1" = "--version" ]; then
-      echo "wasm-bindgen 0.2.130"
+      echo "wasm-bindgen 0.2.131"
       exit 0
     fi
     out_name=""

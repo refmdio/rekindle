@@ -6,7 +6,7 @@ defmodule Rekindle.Plugin.GPUI do
   alias Rekindle.Plugin.{Cargo, Spec}
   alias Rekindle.Plugin.Cargo.Dependency
 
-  @gpui_kit_version "0.12.0"
+  @gpui_kit_version "1.1.0"
 
   @impl true
   def name, do: "gpui"
